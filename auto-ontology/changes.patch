@@ -1,0 +1,27 @@
+diff --git a/auto_ontology/vdb/__init__.py b/auto_ontology/vdb/__init__.py
+index 381ed1b7..ae4d7810 100644
+--- a/auto_ontology/vdb/__init__.py
++++ b/auto_ontology/vdb/__init__.py
+@@ -4,6 +4,7 @@
+ 
+ """VDB initialization — data layer, semantic layer and conversation collections."""
+ 
++import os
+ import functools
+ 
+ from auto_ontology.infra.postgres import get_postgres_connection_string
+@@ -56,6 +57,7 @@ VDB_SCHEMA: str = "vdb"
+ def get_vdb(
+     *,
+     collection_name: str = DATA_VDB_COLLECTION,
++    vector_size: int = int(os.environ.get("EMBED_DIMENSIONS", "2048"))
+ ) -> PostgresVDB:
+     """Build a PostgresVDB pointed at the local pgvector-enabled Postgres.
+ 
+@@ -70,6 +72,7 @@ def get_vdb(
+         "connection_string": connection_string,
+         "collection_name": collection_name,
+         "schema_name": VDB_SCHEMA,
++        "vector_size": vector_size,
+     }
+     return PostgresVDB(**kwargs)
