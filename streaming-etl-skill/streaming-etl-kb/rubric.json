@@ -1,0 +1,99 @@
+{
+  "_doc": "Maturity rubric used by streaming-etl-assess/scripts/assess.py. Each level is met only if every check in it is 'yes' and every lower level is met. Checks with 'derived' are computed by the script, not answered.",
+  "tie_order": ["correctness", "recoverability", "data_quality", "observability", "time", "evolvability", "cost"],
+  "foundation": ["correctness", "recoverability"],
+  "dimensions": {
+    "correctness": {
+      "name": "Correctness",
+      "principles": ["P6", "P7"],
+      "levels": [
+        [{"id": "COR-1", "q": "Is a delivery guarantee stated (in config or docs) for the processing -> sink path?"}],
+        [{"id": "COR-2", "derived": "segments_all_exactly_once", "q": "Every segment is exactly-once (computed from the segments)."}],
+        [{"id": "COR-3a", "q": "Is there an automated job that reconciles source and sink counts?"},
+         {"id": "COR-3b", "q": "Is there a duplicate-rate metric?"}]
+      ]
+    },
+    "time": {
+      "name": "Time semantics",
+      "principles": ["P8"],
+      "gate": {"id": "TIM-0", "q": "Does the pipeline use windows, watermarks, or any other time-based logic?", "if_no": "N/A"},
+      "levels": [
+        [{"id": "TIM-1", "q": "Do windows and watermarks use an event-time field taken from the record?"}],
+        [{"id": "TIM-2a", "q": "Is the watermark bound backed by a measurement of out-of-order delay (document, metric, or test)?"},
+         {"id": "TIM-2b", "q": "Is an idle-source timeout (or equivalent) set so idle partitions cannot stall progress?"}],
+        [{"id": "TIM-3a", "q": "Do late records have a defined destination (side output, quarantine, or upsert correction)?"},
+         {"id": "TIM-3b", "q": "Is there a late-record count or rate metric?"}]
+      ]
+    },
+    "recoverability": {
+      "name": "Recoverability",
+      "principles": ["P10", "P14", "P15"],
+      "levels": [
+        [{"id": "REC-1", "q": "Is progress (checkpoints or offsets) saved to storage that survives a process restart?"}],
+        [{"id": "REC-2a", "q": "Is there a written upgrade procedure that uses planned snapshots (savepoints)?"},
+         {"id": "REC-2b", "q": "Do stateful steps have stable identifiers (or an equivalent mechanism), so state survives a logic change?"},
+         {"id": "REC-2c", "q": "Is there a record that the upgrade procedure was rehearsed?"}],
+        [{"id": "REC-3a", "q": "Are recovery drills scheduled regularly?"},
+         {"id": "REC-3b", "q": "Is a measured recovery time recorded from a drill?"}]
+      ]
+    },
+    "observability": {
+      "name": "Observability",
+      "principles": ["P13", "P19", "P20", "P21"],
+      "levels": [
+        [{"id": "OBS-1", "q": "Is consumer lag measured (in records or time)?"}],
+        [{"id": "OBS-2a", "q": "Is lag measured in time (seconds behind)?"},
+         {"id": "OBS-2b", "q": "Are snapshot or checkpoint metrics (duration, failures) collected?"},
+         {"id": "OBS-2c", "q": "Are backpressure metrics collected?"},
+         {"id": "OBS-2d", "q": "Are restart counts collected?"},
+         {"id": "OBS-2e", "q": "Are alerts tied to a written SLO?"}],
+        [{"id": "OBS-3a", "q": "Is there an end-to-end synthetic probe?"},
+         {"id": "OBS-3b", "q": "Are there SLO burn-rate alerts?"}]
+      ]
+    },
+    "data_quality": {
+      "name": "Data quality",
+      "principles": ["P17", "P18"],
+      "levels": [
+        [{"id": "DQ-1", "q": "Is a schema enforced where data enters the log (registry or writer-side validation)?"}],
+        [{"id": "DQ-2a", "q": "Is a schema compatibility check configured (registry compatibility mode or a CI check)?"},
+         {"id": "DQ-2b", "q": "Do bad records go to a quarantine (dead-letter) instead of stopping the job or being dropped silently?"}],
+        [{"id": "DQ-3a", "q": "Does the quarantine have a named owner?"},
+         {"id": "DQ-3b", "q": "Is there a written re-send procedure for quarantined records?"},
+         {"id": "DQ-3c", "q": "Are data contracts checked in CI?"}]
+      ]
+    },
+    "evolvability": {
+      "name": "Evolvability",
+      "principles": ["P16"],
+      "levels": [
+        [{"id": "EVO-1", "q": "Can an optional field be added without losing stored output or in-flight state?"}],
+        [{"id": "EVO-2", "q": "Is there a written backfill or replay path?"}],
+        [{"id": "EVO-3", "q": "Are new versions validated in shadow before readers are switched?"}]
+      ]
+    },
+    "cost": {
+      "name": "Cost",
+      "principles": ["P24"],
+      "gate": {"id": "CST-0", "q": "Is any bill, budget, or cost figure in the repo or the user's message?", "if_no": "UNKNOWN"},
+      "levels": [
+        [{"id": "CST-1", "q": "Is the total spend known?"}],
+        [{"id": "CST-2a", "q": "Is the unit cost (per record, per GB, or per query) known?"},
+         {"id": "CST-2b", "q": "Are the main cost multipliers named?"}],
+        [{"id": "CST-3a", "q": "Does capacity scale with load automatically?"},
+         {"id": "CST-3b", "q": "Is the idle ratio monitored?"}]
+      ]
+    }
+  },
+  "segment_questions": {
+    "input_replayable": "Can the reader re-read its input from a saved position?",
+    "progress_durable": "Is the reader's position saved durably, together with or before its output?",
+    "output_atomic": "Does the reader write its output transactionally or idempotently (upsert key or dedup engine)?",
+    "reads_committed_only": "Does the reader read only committed data? Answer 'n/a' if nothing upstream writes transactionally. A tool default counts only if the user's files or the landscape file state it.",
+    "loses_records_on_failure": "Is there a failure (for example a full job restart) after which the reader skips records or loses in-flight state?"
+  },
+  "severity": {
+    "_doc": "First matching rule wins.",
+    "high_principles": ["P6", "P7"]
+  }
+}

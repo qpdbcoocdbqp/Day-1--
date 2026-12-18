@@ -1,0 +1,323 @@
+{
+  "_comment": "Source registry. scripts/fetch_updates.py reads only 'keyword_sets' and 'sources' (fields id, name, type, stance, url, keywords, extract); every other key and field is for humans. Verified 2026-12-17. 'keywords' (optional) names a set in keyword_sets: new items whose title/link match none of its words go to the skim section. 'status': feed-ok <date of newest item> | page-ok | manual | stale since <date> | unverified.",
+  "selection_rules": [
+    "Primary sources first: project announcements, release notes, KIPs, FLIPs, mailing lists. Marketing and ranking sites are only leads.",
+    "Reproducible data wins: benchmarks with code, load settings and raw numbers beat bare conclusions.",
+    "Incident and migration reports are worth the most.",
+    "Record the stance: a vendor author's claims need a second source.",
+    "Activity: no update for 6 months -> stale; 12 months -> remove from 'sources'.",
+    "Machine-readable first: RSS/Atom before pages; manual sources are supplements.",
+    "Never fetch X (twitter.com, x.com) or LinkedIn: login required and terms forbid it. The self-hosted page fetcher has no anti-bot module, so strongly protected sites fail."
+  ],
+  "keyword_sets": {
+    "streaming": [
+      "stream",
+      "kafka",
+      "flink",
+      "cdc",
+      "debezium",
+      "iceberg",
+      "paimon",
+      "fluss",
+      "pipeline",
+      "real-time",
+      "realtime",
+      "lakehouse",
+      "event",
+      "olap",
+      "clickhouse",
+      "spark",
+      "ingest",
+      "replication",
+      "changelog"
+    ]
+  },
+  "sources": [
+    {
+      "id": "flink-blog",
+      "name": "Apache Flink blog",
+      "type": "feed",
+      "stance": "official",
+      "url": "https://flink.apache.org/index.xml",
+      "status": "feed-ok 2026-12-09",
+      "notes": "Community updates about quarterly"
+    },
+    {
+      "id": "flink-tags",
+      "name": "apache/flink tags",
+      "type": "feed",
+      "stance": "official",
+      "url": "https://github.com/apache/flink/tags.atom",
+      "status": "feed-ok 2026-12-15",
+      "notes": "Shows RCs before announcements"
+    },
+    {
+      "id": "kafka-tags",
+      "name": "apache/kafka tags",
+      "type": "feed",
+      "stance": "official",
+      "url": "https://github.com/apache/kafka/tags.atom",
+      "status": "feed-ok 2026-12-09",
+      "notes": "The official blog feed (blog/index.xml) is empty; use tags and the monthly digest"
+    },
+    {
+      "id": "debezium-blog",
+      "name": "Debezium blog",
+      "type": "feed",
+      "stance": "official",
+      "url": "https://debezium.io/blog.atom",
+      "status": "feed-ok 2026-12-14"
+    },
+    {
+      "id": "fluss-blog",
+      "name": "Apache Fluss blog",
+      "type": "feed",
+      "stance": "official",
+      "url": "https://fluss.apache.org/blog/rss.xml",
+      "status": "feed-ok 2026-10-25",
+      "notes": "Releases and user cases"
+    },
+    {
+      "id": "rmoff-links",
+      "name": "Robin Moffatt - Interesting Links",
+      "type": "feed",
+      "stance": "personal",
+      "url": "https://rmoff.net/index.xml",
+      "status": "feed-ok 2026-11-26",
+      "notes": "Robin Moffatt, ex-Confluent, ex-Decodable. Monthly picks on streaming, Kafka, Flink, lakehouse. Best single source"
+    },
+    {
+      "id": "kai-waehner",
+      "name": "Kai Waehner",
+      "type": "feed",
+      "stance": "vendor",
+      "url": "https://www.kai-waehner.de/feed/",
+      "keywords": "streaming",
+      "status": "feed-ok 2026-12-15",
+      "notes": "Confluent-leaning. Industry trends and architecture patterns; technical claims need a second source"
+    },
+    {
+      "id": "streaming-journey",
+      "name": "Data Streaming Journey (Yaroslav Tkachenko)",
+      "type": "feed",
+      "stance": "independent",
+      "url": "https://streamingdata.tech/feed",
+      "status": "feed-ok 2026-10-12",
+      "notes": "Yaroslav Tkachenko. CDC and lakehouse benchmarks; log-system comparisons"
+    },
+    {
+      "id": "vanlightly",
+      "name": "Jack Vanlightly",
+      "type": "feed",
+      "stance": "vendor",
+      "url": "https://jack-vanlightly.com/blog?format=rss",
+      "status": "feed-ok 2026-08-28",
+      "notes": "Confluent. Formal verification; log vs table-format trade-offs"
+    },
+    {
+      "id": "morling",
+      "name": "Gunnar Morling",
+      "type": "feed",
+      "stance": "personal",
+      "url": "https://www.morling.dev/index.xml",
+      "keywords": "streaming",
+      "status": "feed-ok 2026-12-16",
+      "notes": "CDC, Postgres replication slots, Flink SQL; 2026 focus moved to Parquet"
+    },
+    {
+      "id": "grab-eng",
+      "name": "Grab Engineering",
+      "type": "feed",
+      "stance": "practitioner",
+      "url": "https://engineering.grab.com/feed.xml",
+      "keywords": "streaming",
+      "status": "feed-ok 2026-12-09",
+      "notes": "Shadow testing, CDC ingestion platform"
+    },
+    {
+      "id": "netflix-tech",
+      "name": "Netflix TechBlog",
+      "type": "feed",
+      "stance": "practitioner",
+      "url": "https://netflixtechblog.com/feed",
+      "keywords": "streaming",
+      "status": "feed-ok 2026-12-15",
+      "notes": "Mostly AI lately; keyword-filtered"
+    },
+    {
+      "id": "confluent-skills",
+      "name": "confluentinc/agent-skills commits",
+      "type": "feed",
+      "stance": "vendor",
+      "url": "https://github.com/confluentinc/agent-skills/commits/main.atom",
+      "status": "feed-ok 2026-11-11",
+      "notes": "Skill structure and pitfall lists (tied to Confluent Cloud)"
+    },
+    {
+      "id": "redhat-kafka-digest",
+      "name": "Red Hat Kafka Monthly Digest (author page)",
+      "type": "page",
+      "stance": "vendor",
+      "url": "https://developers.redhat.com/author/mickael-maison",
+      "extract": {
+        "kind": "links",
+        "url_pattern": "/blog/\\d{4}/\\d{2}/\\d{2}/kafka-monthly-digest-[a-z]+-\\d{4}"
+      },
+      "status": "page-ok",
+      "notes": "KIP progress and release dates. Extraction: links on the author page matching the digest URL pattern (8 items on 2026-12-17); the page lists only recent posts"
+    },
+    {
+      "id": "kafka-kips",
+      "name": "Kafka Improvement Proposals index",
+      "type": "page",
+      "stance": "official",
+      "url": "https://cwiki.apache.org/confluence/display/KAFKA/Kafka+Improvement+Proposals",
+      "extract": {
+        "kind": "ids",
+        "pattern": "KIP-\\d{3,4}\\b"
+      },
+      "status": "page-ok",
+      "notes": "Diffed monthly for new KIP numbers (1,286 IDs on 2026-12-17)"
+    },
+    {
+      "id": "flink-flips",
+      "name": "Flink Improvement Proposals index",
+      "type": "page",
+      "stance": "official",
+      "url": "https://cwiki.apache.org/confluence/display/FLINK/Flink+Improvement+Proposals",
+      "extract": {
+        "kind": "ids",
+        "pattern": "FLIP-\\d{3,4}\\b"
+      },
+      "status": "page-ok",
+      "notes": "Diffed monthly for new FLIP numbers (49 IDs on 2026-12-17)"
+    },
+    {
+      "id": "uber-eng",
+      "name": "Uber Engineering",
+      "type": "page",
+      "stance": "practitioner",
+      "url": "https://www.uber.com/blog/engineering/",
+      "extract": {
+        "kind": "links",
+        "url_pattern": "uber\\.com/(?:[a-z]{2}/[a-z]{2}/)?blog/[a-z0-9-]{12,}/?$",
+        "normalize": "uber-locale"
+      },
+      "keywords": "streaming",
+      "status": "page-ok",
+      "notes": "No feed. Flink ingestion rebuild; Kappa+ backfill. Locale prefix such as /tw/en/ removed (14 items on 2026-12-17)"
+    },
+    {
+      "id": "2minutestreaming",
+      "name": "2 Minute Streaming (Stanislav Kozlovski)",
+      "type": "page",
+      "stance": "independent",
+      "url": "https://blog.2minutestreaming.com",
+      "extract": {
+        "kind": "links",
+        "url_pattern": "blog\\.2minutestreaming\\.com/p/[a-z0-9-]+$"
+      },
+      "status": "page-ok (newest post 2026-05-08)",
+      "notes": "Stanislav Kozlovski, Kafka committer. /feed returns 404; link text wraps images, so the title is recovered from the URL (14 items on 2026-12-17)"
+    },
+    {
+      "id": "current-london-2026",
+      "name": "Current London 2026 sessions",
+      "type": "page",
+      "stance": "vendor",
+      "url": "https://current.confluent.io/archive/2026/london-sessions",
+      "extract": {
+        "kind": "headings",
+        "level": 3
+      },
+      "status": "page-ok",
+      "notes": "Confluent-hosted Kafka and Flink talks. Level-3 headings (62 items on 2026-12-17)"
+    }
+  ],
+  "manual_sources": [
+    {
+      "name": "Apache Iceberg releases",
+      "url": "https://github.com/apache/iceberg/releases.atom",
+      "status": "unverified",
+      "notes": "The blog feed returns 404"
+    },
+    {
+      "name": "Other repos to watch",
+      "url": "https://github.com/<org>/<repo>/tags.atom",
+      "status": "manual",
+      "notes": "flink-cdc, paimon, fluss, spark, risingwave, materialize, pathway, ClickHouse, druid, pinot, starrocks, redpanda, automq"
+    },
+    {
+      "name": "Chris Riccomini (Materialized View)",
+      "url": "https://materializedview.io/feed",
+      "status": "stale since 2025-09",
+      "notes": "Not in 'sources'"
+    },
+    {
+      "name": "Flink Forward",
+      "url": "https://www.flink-forward.org/",
+      "status": "manual",
+      "notes": "2026 recordings not found yet"
+    },
+    {
+      "name": "Berlin Buzzwords",
+      "url": "https://2026.berlinbuzzwords.de/",
+      "status": "manual",
+      "notes": "Not vendor-hosted"
+    },
+    {
+      "name": "Academic papers",
+      "url": "arXiv cs.DB, VLDB, SIGMOD",
+      "status": "manual",
+      "notes": "e.g. arXiv 2609.28779 (Flink vs Kafka Streams, code at github.com/knkumar/flink-kafka)"
+    },
+    {
+      "name": "gordonmurray/data-engineering-skills",
+      "url": "https://github.com/gordonmurray/data-engineering-skills/commits/main.atom",
+      "status": "unverified",
+      "notes": "Flink, Fluss, Iceberg, Paimon skills with dated facts"
+    },
+    {
+      "name": "aws/agent-toolkit-for-aws",
+      "url": "https://github.com/aws/agent-toolkit-for-aws/commits/main.atom",
+      "status": "unverified",
+      "notes": "Managed Flink skill file layout"
+    },
+    {
+      "name": "dimster-hq/dimster",
+      "url": "https://github.com/dimster-hq/dimster/releases.atom",
+      "status": "unverified",
+      "notes": "Kafka benchmark tool for P23"
+    },
+    {
+      "name": "OpenMessaging Benchmark",
+      "url": "https://github.com/openmessaging/benchmark",
+      "status": "unverified",
+      "notes": "Cross-system messaging benchmark"
+    }
+  ],
+  "candidate_sources": [
+    "Datadog engineering blog",
+    "Aiven blog",
+    "Rippling blog",
+    "databasearchitects.blogspot.com"
+  ],
+  "x_accounts_unverified": {
+    "_note": "Manual only; prefer the listed channel. Never fetch automatically.",
+    "Gunnar Morling": "@gunnarmorling (Bluesky gunnarmorling.dev)",
+    "Robin Moffatt": "@rmoff (rmoff.net)",
+    "Jack Vanlightly": "@vanlightly (blog RSS)",
+    "Yaroslav Tkachenko": "@sap1ens (Bluesky sap1ens.com)",
+    "Stanislav Kozlovski": "@BdKozlovski (2 Minute Streaming)",
+    "Kai Waehner": "@KaiWaehner (blog RSS)",
+    "Chris Riccomini": "@criccomini (Substack)",
+    "Tyler Akidau": "@takidau (Streaming Systems author)",
+    "Official": "@ApacheFlink, @apachekafka (official blogs)"
+  },
+  "excluded": {
+    "Decodable Checkpoint Chronicle": "Last issue 2025-07",
+    "SEO ranking sites (Top N Kafka experts)": "Weak and inconsistent",
+    "Vendor-vs-vendor comparisons": "Leads only; need an independent source",
+    "Reddit": "Blocks automated fetching"
+  }
+}

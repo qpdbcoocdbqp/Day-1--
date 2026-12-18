@@ -1,0 +1,118 @@
+# Local page fetcher for scripts/fetch_updates.py (Firecrawl v2 scrape API).
+#
+# Trimmed from firecrawl/firecrawl docker-compose.yaml at tag v2.11.972 (AGPL-3.0):
+# - prebuilt images instead of building from source
+# - only the services that POST /v2/scrape needs (no FoundationDB, no LLM, no search)
+# - API published on 127.0.0.1 only; nothing else is published
+#
+# Start:  docker compose -f fetcher/docker-compose.yaml up -d
+# Stop:   docker compose -f fetcher/docker-compose.yaml stop
+# Bump versions: see fetcher/README.md
+
+name: streaming-etl-firecrawl
+
+x-logging: &logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  api:
+    # tag v2.11.972 (multi-arch index digest, resolved 2026-12-17)
+    image: ghcr.io/firecrawl/firecrawl:2.11.972@sha256:fd488d66802e5ff7d0fcdc7e13dee868e0caf433c023bcb7e2a7b3cd242f2ad7
+    command: node dist/src/harness.js --start-docker
+    environment:
+      HOST: "0.0.0.0"
+      PORT: 3002
+      WORKER_PORT: 3005
+      ENV: local
+      REDIS_URL: redis://redis:6379
+      REDIS_RATE_LIMIT_URL: redis://redis:6379
+      PLAYWRIGHT_MICROSERVICE_URL: http://playwright-service:3000/scrape
+      NUQ_RABBITMQ_URL: amqp://rabbitmq:5672
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres  # internal network only, never published
+      POSTGRES_DB: postgres
+      POSTGRES_HOST: nuq-postgres
+      POSTGRES_PORT: 5432
+      NUM_WORKERS_PER_QUEUE: 8
+      CRAWL_CONCURRENT_REQUESTS: 10
+      MAX_CONCURRENT_JOBS: 5
+      BROWSER_POOL_SIZE: 5
+      HARNESS_STARTUP_TIMEOUT_MS: 60000
+      LOGGING_LEVEL: ${FIRECRAWL_LOGGING_LEVEL:-info}
+    ports:
+      - "127.0.0.1:${FIRECRAWL_PORT:-3002}:3002"
+    depends_on:
+      redis:
+        condition: service_started
+      playwright-service:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+      nuq-postgres:
+        condition: service_healthy
+    ulimits:
+      nofile: { soft: 65535, hard: 65535 }
+    cpus: 4.0
+    mem_limit: 8G
+    memswap_limit: 8G
+    networks: [backend]
+    logging: *logging
+
+  playwright-service:
+    # upstream publishes only :latest; pinned to the digest of :latest on 2026-12-17
+    image: ghcr.io/firecrawl/playwright-service@sha256:937fd57c1f093a2117d40ce0493bee4c9743ecc37f79564653b67425750903d6
+    environment:
+      PORT: 3000
+      MAX_CONCURRENT_PAGES: 10
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cpus: 2.0
+    mem_limit: 4G
+    memswap_limit: 4G
+    tmpfs:
+      - /tmp/.cache:noexec,nosuid,size=1g
+    networks: [backend]
+    logging: *logging
+
+  nuq-postgres:
+    # upstream publishes only :latest; pinned to the digest of :latest on 2026-12-17
+    image: ghcr.io/firecrawl/nuq-postgres@sha256:c2e33ff3b8d462800132cb4d9d00ea0069fb046784a85b471293931386b35fc5
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    networks: [backend]
+    logging: *logging
+
+  redis:
+    image: redis:alpine
+    command: redis-server --bind 0.0.0.0
+    networks: [backend]
+    logging: *logging
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    command: rabbitmq-server
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+      interval: 5s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    networks: [backend]
+    logging: *logging
+
+networks:
+  backend:
+    driver: bridge
