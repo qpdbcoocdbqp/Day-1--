@@ -1,24 +1,28 @@
 # Design report template
 
-Fill every section. Keep the headings. Write `UNKNOWN` where a fact is missing. Parts marked COMPUTED are pasted from `python -I scripts/design.py decide <answers file>` without changes. Write in the user's language, but keep IDs (P#, C#, Q#, pattern letters).
+Fill every section. Keep the headings. Write `UNKNOWN` where a fact is missing. Write only the hand-written parts. Each `{{name}}` marker stays exactly as shown; `assemble` replaces it with the computed block. Write in the user's language, but keep IDs (P#, C#, Q#, pattern letters).
 
 ~~~markdown
 # Streaming pipeline design: <name>
 
 Designed: <YYYY-MM-DD>. Tool data verified: <date from the tools file> <add "STALE DATA" if older than 6 months>.
 
+## 0. In plain words
+
+<COMPUTED: "In plain words" block, translated; same meaning, same numbers. No tool names, no jargon.>
+
 ## 1. Requirements (Q1–Q10)
 
 | # | Answer | Source |
 |---|---|---|
-| Q1 | ... | user / UNKNOWN |
+| Q1 | ... | user / UNKNOWN (assumed: <default>) |
 | ... | ... | ... |
 
 Matched cases: C<n>, C<n>, ...
 
 ## 2. Decisions
 
-<COMPUTED: "Decisions" block from design.py, including Notes>
+{{decisions}}
 
 ## 3. Case requirements
 
@@ -34,7 +38,7 @@ Matched cases: C<n>, C<n>, ...
 
 ## 5. Comparison
 
-<COMPUTED: "Comparison" block from design.py>
+{{comparison}}
 
 Trade-offs accepted (rows from reference.md §2):
 - <choice> — get: <...>; pay: <...>
@@ -55,6 +59,11 @@ Case acceptance metrics: <list from each matched case>.
 
 - Latency p99 at peak load (Q4 peak = <value or UNKNOWN>).
 - Recovery time after killing a stateful process (P14).
-- <COMPUTED: "Ask the user once" and "UNKNOWN inputs" blocks>
+{{assumptions}}
+
+{{unknown}}
+
+{{self_check}}
+
 - <every NOT HANDLED from section 3>
 ~~~

@@ -1,10 +1,10 @@
 # Questions Q1–Q10
 
-Ask these to collect facts. They are ordered by how much they change the conclusion.
+Answer these from the request, code, config or metrics. Never ask the user: assume they cannot answer. They are ordered by how much they change the conclusion.
 
 Rules:
 - Take each answer from code, config, metrics, or the user. Write the source next to the answer.
-- If nobody can answer, write `UNKNOWN (needs measurement)`. Never guess a number.
+- If the sources do not say, write `UNKNOWN (needs measurement)` and let the script apply its default (design) or leave it open (assess). Never guess a number.
 
 | # | Question | Answer format | Feeds |
 |---|---|---|---|

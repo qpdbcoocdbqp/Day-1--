@@ -21,6 +21,7 @@ All paths below are relative to this skill's folder.
 | `../streaming-etl-kb/design-rules.md` | §5: names of patterns A–F |
 | `../streaming-etl-kb/landscape/tools-*.md` | Tool facts and defaults (use the newest file) |
 | `../streaming-etl-kb/reference.md` | §3 metrics (SLI definitions, for acceptance targets); §2 trade-off rows for fixes |
+| `../streaming-etl-kb/evidence-sources.json` | For every item that can be `unknown`: where to look, what to search for, what it means if unknown (the script prints it in "Open questions") |
 | `report-template.md` | Output format for a full audit |
 
 ## Rules
@@ -32,6 +33,8 @@ All paths below are relative to this skill's folder.
 5. Do not edit, run, restart, or delete anything in the user's pipeline.
 6. Write the reply in the user's language. Keep IDs (P#, C#, Q#) unchanged.
 7. Never state a tool's default behaviour from memory. A default counts as evidence only if it is written in the user's files or in the landscape file. Otherwise write `UNKNOWN` and answer `unknown`.
+8. Never ask the user a question; assume they cannot answer technical ones. Find facts in the files and the request; what cannot be found stays `unknown` and appears under "Open questions" with the file or metric that would settle it.
+9. Start the report with a short plain-words summary (section 0) for a reader who does not know data flow: what is wrong in everyday terms, what is the worst risk, what to fix first. Use only facts and rankings from the computed blocks.
 
 ## Choose a path
 
@@ -74,6 +77,7 @@ Run commands from this skill's folder. Copy this checklist into your reply and t
 - [ ] B2. Create the answers file
 - [ ] B3. Answer the questions
 - [ ] B4. Compute
+- [ ] B4b. Resolve open questions
 - [ ] B5. Write fix texts
 - [ ] B6. Write the report
 ```
@@ -87,7 +91,7 @@ Also find: every source, every sink, every processing job, every alert rule file
 **B2. Create the answers file.** Run `python -I scripts/assess.py template`. It prints the path of a new JSON file outside the user's repo. Edit only that file.
 
 **B3. Answer the questions.** In the answers file, set every `answer` to `yes`, `no`, or `unknown`, and every yes/no `evidence`. Do not change any `q`. Section by section:
-- `cases`: yes if a step of the pipeline matches the scenario (`../streaming-etl-kb/cases.md`). Do not stretch a case to fit.
+- `cases`: yes if a step of the pipeline matches the scenario. Read only the "Quick table" at the top of `../streaming-etl-kb/cases.md` (lines 1–35); open a case card only for a case you marked yes. Do not stretch a case to fit.
 - `patterns`: yes for the one flow that describes the pipeline (`../streaming-etl-kb/design-rules.md` §5), or no for all.
 - `segments`: copy the segment object once per data-flow segment (`upstream -> reader`) and answer its five questions. For `reads_committed_only`, a tool default counts only if the user's files or `../streaming-etl-kb/landscape/tools-*.md` state it (Rule 7).
 - `checks`: one question per rubric criterion. Answer from the inventory.
@@ -96,9 +100,11 @@ Also find: every source, every sink, every processing job, every alert rule file
 - `mode`: the three loss questions come from the user or docs (Q1); if nobody says, answer `unknown`. Then how the pipeline runs.
 - `passthrough_component`: yes only if you can cite a component that passes data through unchanged.
 
-**B4. Compute.** Run `python -I scripts/assess.py score <answers file>`.
+**B4. Compute.** Run `python -I scripts/assess.py score <answers file>`. It prints the short view (chain, scores, violations, architecture, open items) and writes the full computed text next to the answers file (`*.computed.md`). Do not read that file.
 - Exit 2: the output lists invalid answers. Fix them in the file and rerun.
 - Exit 0 or 3: the output is the computed report sections. Do not change any score, guarantee, severity, order, or architecture note in it.
+
+**B4b. Resolve open questions.** If "Open questions" has rows and the pipeline's files or metrics are readable: for each row, look where "Where to look" says and search for the words in "Search for". If a file or metric answers it, set the answer with `file:line` evidence in the answers file. Then rerun B4 once. Do this once only; do not loop. Rows that stay unknown keep their "If it stays unknown" text, and the report lists them (the script writes the table, material list and sources). If there are no files (the request is text only), skip the search and go on. Never ask the user.
 
 **B5. Write fix texts.** If exit was 3, the output lists fix keys with no text. In the answers file, under `"fixes"`, add one object per listed key:
 `"P17": {"capability": "...", "file": "...", "done_when": "...", "tradeoff": "..."}`.
@@ -106,9 +112,9 @@ Also find: every source, every sink, every processing job, every alert rule file
 - `file`: where in the current code or config.
 - `done_when`: a metric and target from the case's Acceptance line or `../streaming-etl-kb/reference.md` §3.
 - `tradeoff`: the matching row from `../streaming-etl-kb/reference.md` §2, or `none`.
-For a mistake key such as `C1-3`, the fix removes that mistake. Rerun B4 until exit 0.
+For a mistake key such as `C1-3`, the fix removes that mistake. For a check key such as `REC-1`, the fix makes that check answer yes (the dimension scored 0). Rerun B4 until exit 0.
 
-**B6. Report.** Fill `report-template.md`. Paste the script output unchanged where the template says so. Then check:
+**B6. Report.** Write only the hand-written parts, following `report-template.md`, and keep its `{{...}}` markers as they are. Then run `python -I scripts/assess.py assemble <head file> <computed file> <report path>`; the script puts the computed blocks in. Never paste computed text yourself. Then check:
 - [ ] All 7 sections present.
-- [ ] The computed blocks are pasted unchanged.
+- [ ] `assemble` exited 0 (all six markers present).
 - [ ] No product replacement recommended.

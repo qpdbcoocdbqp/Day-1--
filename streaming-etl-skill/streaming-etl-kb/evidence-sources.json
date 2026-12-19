@@ -1,0 +1,755 @@
+{
+ "_doc": "For every item that can be 'unknown' in streaming-etl-assess: where to look, what to search for, and what it means if unknown. 'where', 'search' and 'impact' use generic words only (no product names, no tool-specific setting names; a test in tests/test_assess.py rejects banned terms); product facts live in landscape/. 'sources' lists ids from the top-level 'sources' map (public web pages read on 2026-12-19) and 'experience' states the lesson they support; an item whose sources list is empty is author judgment with no source found. Source types are as stated by each page: vendor pages can be biased.",
+ "items": {
+  "COR-1": {
+   "where": "job config, pipeline README or design doc",
+   "search": "exactly, at-least, at-most, delivery, guarantee",
+   "impact": "nobody can say whether records are lost or doubled",
+   "sources": [
+    "S1",
+    "S2"
+   ],
+   "experience": "Retries that guarantee delivery can create duplicates, so the guarantee must be stated per hop."
+  },
+  "COR-3a": {
+   "where": "scheduled jobs, orchestration files, monitoring dashboards",
+   "search": "reconcile, reconciliation, count, compare, checksum",
+   "impact": "wrong totals go unnoticed",
+   "sources": [
+    "S15",
+    "S16"
+   ],
+   "experience": "Meta compared row count and checksum per partition between old and shadow output; counts alone miss data that arrived wrong or twice."
+  },
+  "COR-3b": {
+   "where": "metrics exporter config, dashboards, alert rules",
+   "search": "duplicate, dedup, dup_rate",
+   "impact": "double counting goes unnoticed",
+   "sources": [
+    "S1",
+    "S2"
+   ],
+   "experience": "Duplicates come from retries, replays and offset mistakes; deduplicate downstream and measure the rate."
+  },
+  "TIM-0": {
+   "where": "job code or SQL that groups by time",
+   "search": "window, watermark, event time, time interval, session, group by time",
+   "impact": "time rules cannot be judged",
+   "sources": [],
+   "experience": "author judgment: no source found"
+  },
+  "TIM-1": {
+   "where": "job code or SQL: the field used for windows and the watermark",
+   "search": "watermark, event time, event_time, timestamp field, processing time, arrival time",
+   "impact": "results may follow arrival time instead of event time",
+   "sources": [
+    "S3"
+   ],
+   "experience": "Watermarks are computed per partition and the minimum wins, so the time field and its source decide when results appear."
+  },
+  "TIM-2a": {
+   "where": "design doc, metric dashboards, test notes about out-of-order delay",
+   "search": "out-of-order, lateness, delay histogram, watermark bound",
+   "impact": "the watermark may drop good data or wait too long",
+   "sources": [
+    "S3"
+   ],
+   "experience": "A short idle timeout unblocks results but can turn data from a resumed partition into late records; one course advises about 5 minutes rather than an aggressive value."
+  },
+  "TIM-2b": {
+   "where": "source and job configuration",
+   "search": "idle, idle timeout, inactive source, empty partition, no data for",
+   "impact": "one quiet partition can stall all results",
+   "sources": [
+    "S3",
+    "S4"
+   ],
+   "experience": "One idle partition holds back the whole job's watermark; an idle timeout is the usual fix, and idleness accounting had bugs."
+  },
+  "TIM-3a": {
+   "where": "job code: late-record handling, side outputs, upsert logic",
+   "search": "late, side output, allowed lateness, correction, quarantine",
+   "impact": "late records may be dropped silently",
+   "sources": [
+    "S3",
+    "S4"
+   ],
+   "experience": "After an idle-marked partition resumed, all of its records were dropped as late (FLINK-35886)."
+  },
+  "TIM-3b": {
+   "where": "metrics and dashboards",
+   "search": "late, dropped, late_records, late rate",
+   "impact": "the amount of lost late data is invisible",
+   "sources": [
+    "S1",
+    "S4"
+   ],
+   "experience": "Exactly-once does not guarantee completeness because records can arrive late; late drops are a separate failure mode to count."
+  },
+  "REC-1": {
+   "where": "job configuration: where progress is saved",
+   "search": "checkpoint, progress location, saved offsets, state storage path, snapshot location",
+   "impact": "a restart may lose progress or start over",
+   "sources": [
+    "S5"
+   ],
+   "experience": "Progress and state must live in durable shared storage, not on a node that can disappear."
+  },
+  "REC-2a": {
+   "where": "runbooks, upgrade docs, deployment scripts",
+   "search": "upgrade, savepoint, snapshot, redeploy, planned stop, restore from",
+   "impact": "an upgrade may lose state",
+   "sources": [
+    "S22",
+    "S23"
+   ],
+   "experience": "Take savepoints often, especially before major upgrades, and follow a written procedure."
+  },
+  "REC-2b": {
+   "where": "job code or SQL: stable names or identifiers on stateful steps",
+   "search": "stable id, fixed name, step identifier, state name, plan compatibility",
+   "impact": "state may not survive a code change",
+   "sources": [
+    "S22",
+    "S23"
+   ],
+   "experience": "Without explicit operator ids the saved state may not match after a change; changing ids can drop state silently; a changed state type cannot be restored."
+  },
+  "REC-2c": {
+   "where": "upgrade drill records, change tickets, post-mortems",
+   "search": "rehearsal, drill, dry run, staging upgrade",
+   "impact": "the upgrade procedure may fail the first time it is used",
+   "sources": [
+    "S23"
+   ],
+   "experience": "Test the upgrade first on a non-production copy; major versions can change serialization so old state cannot be restored."
+  },
+  "REC-3a": {
+   "where": "calendar, runbooks, on-call docs",
+   "search": "game day, recovery drill, chaos, restore test",
+   "impact": "recovery has never been tried in practice",
+   "sources": [
+    "S27"
+   ],
+   "experience": "Documenting recovery procedures without ever exercising them is a named anti-pattern."
+  },
+  "REC-3b": {
+   "where": "drill records or incident reports with durations",
+   "search": "recovery time, RTO, time to restore, restore took",
+   "impact": "nobody knows how long an outage lasts",
+   "sources": [
+    "S5"
+   ],
+   "experience": "Recovery headroom depends on how long state recovery takes, so the time must be measured."
+  },
+  "OBS-1": {
+   "where": "monitoring config, dashboards, exporter settings",
+   "search": "consumer lag, lag, offset lag",
+   "impact": "falling behind goes unnoticed",
+   "sources": [
+    "S8"
+   ],
+   "experience": "Consumer lag is treated as the first, most actionable signal that the pipeline is not keeping up."
+  },
+  "OBS-2a": {
+   "where": "dashboards and alert rules: unit of lag",
+   "search": "lag seconds, time lag, records behind, age of oldest",
+   "impact": "a lag in records says nothing about delay in minutes",
+   "sources": [
+    "S8",
+    "S9"
+   ],
+   "experience": "Track several clocks (consumer lag, event-time delay, processing delay, sink commit latency); a lag in records hides failure modes."
+  },
+  "OBS-2b": {
+   "where": "metrics config for the processing job",
+   "search": "checkpoint duration, checkpoint failed, snapshot",
+   "impact": "progress-saving problems are invisible",
+   "sources": [
+    "S5",
+    "S7"
+   ],
+   "experience": "Steadily growing checkpoint duration or size is an early warning of state growth and timeouts."
+  },
+  "OBS-2c": {
+   "where": "metrics config for the processing job",
+   "search": "backpressure, busy time, idle time, buffer",
+   "impact": "slow steps are invisible",
+   "sources": [],
+   "experience": "author judgment: no source found"
+  },
+  "OBS-2d": {
+   "where": "metrics config for the processing job",
+   "search": "restarts, restart count, uptime, failures",
+   "impact": "restart loops go unnoticed",
+   "sources": [],
+   "experience": "author judgment: no source found"
+  },
+  "OBS-2e": {
+   "where": "SLO documents and alert rules",
+   "search": "SLO, SLI, objective, freshness target",
+   "impact": "alerts have no business meaning",
+   "sources": [
+    "S8",
+    "S10"
+   ],
+   "experience": "Freshness SLOs are written as a percentile of how long the oldest element waits, over a rolling window."
+  },
+  "OBS-3a": {
+   "where": "monitoring config, test jobs, probe scripts",
+   "search": "probe, canary, synthetic, heartbeat event",
+   "impact": "'running but not progressing' is not detected",
+   "sources": [
+    "S8"
+   ],
+   "experience": "Measure freshness where data is consumed; freshness metrics notice a pipeline that goes silent instead of failing loudly."
+  },
+  "OBS-3b": {
+   "where": "alert rules",
+   "search": "burn rate, error budget, multi-window",
+   "impact": "alerts fire late or only on resource use",
+   "sources": [
+    "S10"
+   ],
+   "experience": "SLO-style freshness indicators over a rolling window are the basis for burn-rate alerting; the burn-rate method itself is author judgment."
+  },
+  "DQ-1": {
+   "where": "producer code, registry settings, topic config",
+   "search": "schema, schema registry, schema definition, validate, validation at write",
+   "impact": "bad data enters the log unchecked",
+   "sources": [
+    "S11"
+   ],
+   "experience": "A registry that enforces compatibility is the first line of defence."
+  },
+  "DQ-2a": {
+   "where": "registry compatibility setting, CI pipeline files",
+   "search": "compatibility, backward, forward, full, schema check, CI",
+   "impact": "a schema change can break readers",
+   "sources": [
+    "S12",
+    "S14"
+   ],
+   "experience": "A technically compatible change can still break consumers silently; put a compatibility gate before production."
+  },
+  "DQ-2b": {
+   "where": "job code: error handling on parse or validation",
+   "search": "dead letter, DLQ, quarantine, bad record, try/catch, drop",
+   "impact": "bad records stop the job or vanish",
+   "sources": [
+    "S13"
+   ],
+   "experience": "Keep payload, schema version, error, partition, offset and timestamp with every dead-lettered record; a schema change can leave the dead-letter queue stuck."
+  },
+  "DQ-3a": {
+   "where": "quarantine topic or table docs, team ownership files",
+   "search": "owner, owners file, on-call, responsible",
+   "impact": "bad records pile up unseen",
+   "sources": [],
+   "experience": "author judgment: no source found"
+  },
+  "DQ-3b": {
+   "where": "runbooks",
+   "search": "re-send, replay quarantine, reprocess, fix and resend",
+   "impact": "quarantined data is never repaired",
+   "sources": [
+    "S13"
+   ],
+   "experience": "Old messages come back from retries and dead-letter queues; test re-sending them."
+  },
+  "DQ-3c": {
+   "where": "CI configuration, contract files",
+   "search": "contract, data contract, schema test, CI",
+   "impact": "breaking changes reach production",
+   "sources": [
+    "S14"
+   ],
+   "experience": "Contract checks belong in CI so breaking changes are stopped before release."
+  },
+  "EVO-1": {
+   "where": "change history, design docs, schema evolution tests",
+   "search": "add field, optional field, schema evolution, default value",
+   "impact": "a small change may need a full rebuild",
+   "sources": [
+    "S12",
+    "S14"
+   ],
+   "experience": "A one-field change took down a production pipeline; evolution rules must be tested."
+  },
+  "EVO-2": {
+   "where": "runbooks, design docs",
+   "search": "backfill, replay, recompute, reprocess, rewind",
+   "impact": "a past error cannot be corrected",
+   "sources": [
+    "S17",
+    "S15"
+   ],
+   "experience": "Replay-based backfill needs very long log retention; large teams run backfills through shadow targets."
+  },
+  "EVO-3": {
+   "where": "release process docs, deployment scripts",
+   "search": "shadow, parallel run, canary, blue green, compare before switch",
+   "impact": "a new version replaces the old one unchecked",
+   "sources": [
+    "S15"
+   ],
+   "experience": "Meta ran a shadow job on the same source into a separate table and compared every partition before switching."
+  },
+  "CST-0": {
+   "where": "billing exports, budget docs, cloud console pages",
+   "search": "bill, invoice, cost, budget, per month",
+   "impact": "cost cannot be judged at all",
+   "sources": [
+    "S20",
+    "S21"
+   ],
+   "experience": "Hidden network and idle-capacity costs only show up when the bill is read."
+  },
+  "CST-1": {
+   "where": "billing exports",
+   "search": "total spend, monthly cost, cloud bill",
+   "impact": "cost cannot be compared with value",
+   "sources": [
+    "S21"
+   ],
+   "experience": "Platform cost must be tied to value; the total is the starting point."
+  },
+  "CST-2a": {
+   "where": "cost reports or dashboards",
+   "search": "cost per record, per GB, per query, unit cost",
+   "impact": "growth cost cannot be predicted",
+   "sources": [],
+   "experience": "author judgment: no source found"
+  },
+  "CST-2b": {
+   "where": "cost analysis or design docs",
+   "search": "cost driver, cross-zone, storage, compute, retention",
+   "impact": "the biggest cost item is unknown",
+   "sources": [
+    "S20",
+    "S28"
+   ],
+   "experience": "Cross-zone traffic was a main cost driver at Segment (about $0.02/GB list price); at-least-once mode can lower cost where exactly-once is not needed."
+  },
+  "CST-3a": {
+   "where": "autoscaling settings for the job and the store",
+   "search": "autoscale, scale out, scale in, elastic, capacity",
+   "impact": "capacity is wasted or too small",
+   "sources": [
+    "S21"
+   ],
+   "experience": "CPU and memory can sit below 50% for long periods; part of that headroom is resilience, so 70-80% targets are unsafe."
+  },
+  "CST-3b": {
+   "where": "dashboards of utilisation",
+   "search": "idle ratio, utilisation, CPU idle, busy time",
+   "impact": "paying for unused capacity goes unnoticed",
+   "sources": [
+    "S21"
+   ],
+   "experience": "Idle capacity is common; reducing it must be weighed against resilience."
+  },
+  "P1": {
+   "where": "requirements docs, tickets, the original request",
+   "search": "cost of delay, SLA, latency requirement, real-time",
+   "impact": "the speed target may be unjustified or too slow",
+   "sources": [
+    "S1",
+    "S28"
+   ],
+   "experience": "Exactly-once costs deduplication work; where duplicates are tolerable, at-least-once lowers cost and latency."
+  },
+  "P2": {
+   "where": "architecture docs, deployment manifests",
+   "search": "component, why, responsibility",
+   "impact": "unneeded layers add failures",
+   "sources": [],
+   "experience": "author judgment: no source found"
+  },
+  "P3": {
+   "where": "topic and reader configuration, architecture docs",
+   "search": "separate reader, replay, retention, decouple",
+   "impact": "one consumer failure may stop the producer",
+   "sources": [],
+   "experience": "author judgment: no source found"
+  },
+  "P4": {
+   "where": "dashboards, reports, reconciliation jobs",
+   "search": "hot, cold, batch vs stream, reconcile",
+   "impact": "real-time and historical numbers may disagree",
+   "sources": [
+    "S15"
+   ],
+   "experience": "Old and new outputs were reconciled before switching readers."
+  },
+  "P5": {
+   "where": "table and storage definitions",
+   "search": "open format, table format, export, file format",
+   "impact": "switching engines may mean a data migration",
+   "sources": [],
+   "experience": "author judgment: no source found"
+  },
+  "P6": {
+   "where": "segment answers, delivery docs",
+   "search": "exactly, delivery guarantee per hop",
+   "impact": "the end-to-end guarantee is unknown",
+   "sources": [
+    "S1",
+    "S2"
+   ],
+   "experience": "Guarantees must be written per hop; a retried batch to a custom sink can leave partial duplicates."
+  },
+  "P7": {
+   "where": "sink table definitions, job code",
+   "search": "upsert, primary key, dedup, idempotent, overwrite partition",
+   "impact": "a replay or retry changes the result",
+   "sources": [
+    "S2",
+    "S29"
+   ],
+   "experience": "Keyed upserts collapse duplicates; backfills into a live pipeline need idempotent writes to avoid old data overwriting new state."
+  },
+  "P8": {
+   "where": "job code, metrics",
+   "search": "watermark, late, lateness, late ratio",
+   "impact": "late data handling is unmeasured",
+   "sources": [
+    "S3",
+    "S4"
+   ],
+   "experience": "Late data after idleness is a real production loss path."
+  },
+  "P9": {
+   "where": "job config, state metrics",
+   "search": "ttl, retention, state size, idle state",
+   "impact": "state may grow without limit",
+   "sources": [
+    "S5",
+    "S7"
+   ],
+   "experience": "Expiring state shrinks checkpoints only after compaction; oversized state causes checkpoint timeouts."
+  },
+  "P10": {
+   "where": "job config, SLO docs",
+   "search": "checkpoint interval, commit interval, flush",
+   "impact": "the save interval may not fit the latency target",
+   "sources": [
+    "S26"
+   ],
+   "experience": "The commit interval largely sets file size and latency."
+  },
+  "P11": {
+   "where": "sink commit settings, storage metrics",
+   "search": "file size, small files, compaction, commit interval",
+   "impact": "many tiny files slow reads and raise cost",
+   "sources": [
+    "S26"
+   ],
+   "experience": "Frequent commits produce small files; alert on snapshot age and files per partition; set a compaction schedule."
+  },
+  "P12": {
+   "where": "topic config, key choice, partition metrics",
+   "search": "partitions, key, skew, hot key, parallelism",
+   "impact": "one busy key can slow everything",
+   "sources": [
+    "S18",
+    "S19"
+   ],
+   "experience": "If one key dominates traffic, adding partitions does not help; salting or key redesign does, at a cost."
+  },
+  "P13": {
+   "where": "job metrics, runbooks",
+   "search": "backpressure, bottleneck, slowest, busy",
+   "impact": "the next bottleneck is unknown",
+   "sources": [
+    "S18"
+   ],
+   "experience": "A slow hot partition can trigger consumer rebalances that make an incident worse."
+  },
+  "P14": {
+   "where": "drill records, incident reports",
+   "search": "drill, recovery, restore, game day",
+   "impact": "recovery has never been tested",
+   "sources": [
+    "S27"
+   ],
+   "experience": "Run game days regularly and feed lessons back into runbooks."
+  },
+  "P15": {
+   "where": "runbooks, upgrade docs",
+   "search": "upgrade, savepoint, rehearsal",
+   "impact": "upgrades may lose state",
+   "sources": [
+    "S22",
+    "S23"
+   ],
+   "experience": "Upgrades must be rehearsed on a copy before production."
+  },
+  "P16": {
+   "where": "runbooks, retention settings",
+   "search": "backfill, replay, recompute, retention",
+   "impact": "old results cannot be corrected",
+   "sources": [
+    "S17",
+    "S15"
+   ],
+   "experience": "Backfill by replay needs long retention; otherwise use shadow recompute."
+  },
+  "P17": {
+   "where": "CI files, registry settings, writer code",
+   "search": "compatibility, schema check, contract, CI",
+   "impact": "a breaking change is found only when a reader fails",
+   "sources": [
+    "S11",
+    "S14"
+   ],
+   "experience": "Compatibility enforcement in the registry or CI stops incompatible changes early."
+  },
+  "P18": {
+   "where": "job code, runbooks",
+   "search": "dead letter, malformed, bad record, parse error",
+   "impact": "one bad record may stop or silently vanish",
+   "sources": [
+    "S13"
+   ],
+   "experience": "Define what happens to one malformed record, and keep its full context."
+  },
+  "P19": {
+   "where": "alert rules",
+   "search": "burn rate, SLO, lag alert, CPU alert",
+   "impact": "alerts may fire on the wrong signals",
+   "sources": [
+    "S8",
+    "S10"
+   ],
+   "experience": "Alert on freshness and silence, not on resource use alone."
+  },
+  "P20": {
+   "where": "producer code, record schema",
+   "search": "created_at, event time, source timestamp, ingest time",
+   "impact": "delay cannot be measured per hop",
+   "sources": [
+    "S8",
+    "S9"
+   ],
+   "experience": "Freshness is measured from event creation; a source timestamp carried to the end enables per-hop delay."
+  },
+  "P21": {
+   "where": "monitoring config, probe scripts",
+   "search": "probe, canary, heartbeat, synthetic",
+   "impact": "a stuck pipeline is not detected",
+   "sources": [
+    "S8"
+   ],
+   "experience": "Freshness metrics detect a pipeline that goes silent instead of failing loudly."
+  },
+  "P22": {
+   "where": "on-call docs, runbooks, team lists",
+   "search": "on-call, owner, rotation, runbook",
+   "impact": "nobody may be able to restore it at night",
+   "sources": [],
+   "experience": "author judgment: no source found"
+  },
+  "P23": {
+   "where": "recommendation docs, benchmarks",
+   "search": "benchmark, measured, load test",
+   "impact": "numbers may come from other workloads",
+   "sources": [
+    "S8",
+    "S16",
+    "S26"
+   ],
+   "experience": "Thresholds and numbers in these sources are illustrative or the author's; measure on your own workload."
+  },
+  "P24": {
+   "where": "billing exports, cost dashboards",
+   "search": "cost, bill, cross-zone, storage, compute",
+   "impact": "the main cost drivers are unknown",
+   "sources": [
+    "S20",
+    "S21"
+   ],
+   "experience": "Network traffic and idle capacity are the hidden cost items."
+  },
+  "input_replayable": {
+   "where": "source and consumer configuration",
+   "search": "retention, replay, offset reset, seek, from beginning",
+   "impact": "a failed run cannot re-read its input",
+   "sources": [
+    "S17"
+   ],
+   "experience": "Replay-based recovery needs the log kept long enough."
+  },
+  "progress_durable": {
+   "where": "job configuration: where progress is saved",
+   "search": "checkpoint, offset commit, state storage, saved position, committed offsets",
+   "impact": "a restart may skip or repeat records",
+   "sources": [
+    "S5"
+   ],
+   "experience": "Progress saved only locally dies with the node."
+  },
+  "output_atomic": {
+   "where": "sink table or connector definition",
+   "search": "upsert, primary key, transaction, dedup, idempotent, commit",
+   "impact": "a retry can write duplicates",
+   "sources": [
+    "S2"
+   ],
+   "experience": "A retried batch writing to a custom sink can leave rows visible twice."
+  },
+  "reads_committed_only": {
+   "where": "reader configuration where upstream writes transactionally",
+   "search": "isolation level, read committed, uncommitted, transaction visibility",
+   "impact": "readers may see uncommitted data",
+   "sources": [],
+   "experience": "author judgment: no source found"
+  },
+  "loses_records_on_failure": {
+   "where": "job configuration and restart behaviour",
+   "search": "restart strategy, at-most-once, state loss, failover, drop on error",
+   "impact": "a failure may lose records",
+   "sources": [
+    "S4"
+   ],
+   "experience": "Records can be dropped as late after a partition resumes, a loss that happens without a restart."
+  }
+ },
+ "sources": {
+  "S1": {
+   "title": "Google Cloud Dataflow: exactly-once processing",
+   "url": "https://docs.cloud.google.com/dataflow/docs/concepts/exactly-once",
+   "type": "official docs"
+  },
+  "S2": {
+   "title": "Databricks: processing guarantees",
+   "url": "https://docs.databricks.com/aws/en/ldp/best-practices/processing-guarantees",
+   "type": "vendor docs"
+  },
+  "S3": {
+   "title": "Confluent: Why is my Flink job not producing results?",
+   "url": "https://www.confluent.io/blog/why-is-flink-not-producing-results",
+   "type": "vendor blog"
+  },
+  "S4": {
+   "title": "Flink JIRA FLINK-35886: records dropped as late after an idle-marked partition resumes",
+   "url": "https://issues.apache.org/jira/browse/FLINK-35886",
+   "type": "official bug report"
+  },
+  "S5": {
+   "title": "Flink docs: large state tuning",
+   "url": "https://ci.apache.org/projects/flink/flink-docs-master/docs/ops/state/large_state_tuning/",
+   "type": "official docs"
+  },
+  "S7": {
+   "title": "AWS Managed Flink: checkpointing is timing out",
+   "url": "https://docs.aws.amazon.com/id_id/kinesisanalytics/latest/java/troubleshooting-chk-timeout.html",
+   "type": "vendor docs"
+  },
+  "S8": {
+   "title": "Conduktor: SLAs for streaming",
+   "url": "https://www.conduktor.io/glossary/sla-for-streaming",
+   "type": "vendor blog; example numbers are illustrative"
+  },
+  "S9": {
+   "title": "ZipRecruiter: measuring lag in a Spark streaming pipeline",
+   "url": "https://www.ziprecruiter.com/blog/accurately-measuring-lag-in-a-spark-streaming-data-pipeline-to-deltalake/",
+   "type": "practitioner blog"
+  },
+  "S10": {
+   "title": "Google Cloud: SLI metrics for data processing",
+   "url": "https://docs.cloud.google.com/stackdriver/docs/solutions/slo-monitoring/sli-metrics/data-proc-metrics",
+   "type": "official docs"
+  },
+  "S11": {
+   "title": "Confluent: when to use Schema Registry",
+   "url": "https://docs.confluent.io/cloud/current/sr/why.html",
+   "type": "vendor docs"
+  },
+  "S12": {
+   "title": "DEV: one field change took down a production pipeline",
+   "url": "https://dev.to/reetesh_kumar/that-time-one-field-change-took-down-an-entire-production-pipeline-1bf3",
+   "type": "practitioner post"
+  },
+  "S13": {
+   "title": "DEV: Kafka DLQ messages stuck after a schema change",
+   "url": "https://dev.to/mohammed_saifulhuq/kafka-dlq-messages-stuck-after-schema-change-heres-why-and-how-to-fix-it-9e3",
+   "type": "practitioner post"
+  },
+  "S14": {
+   "title": "AutoMQ: schema compatibility gates before production breakage",
+   "url": "https://www.automq.com/blog/schema-compatibility-gates-before-production-breakage",
+   "type": "vendor blog"
+  },
+  "S15": {
+   "title": "Meta Engineering: migrating data ingestion systems at scale",
+   "url": "https://engineering.fb.com/2026/05/12/data-infrastructure/migrating-data-ingestion-systems-at-meta-scale/",
+   "type": "practitioner (large company)"
+  },
+  "S16": {
+   "title": "Hackernoon: row counts won't save your cutover",
+   "url": "https://hackernoon.com/row-counts-wont-save-your-cutover",
+   "type": "practitioner post; numbers illustrative"
+  },
+  "S17": {
+   "title": "Real-time data infrastructure at Uber (paper)",
+   "url": "https://arxiv.org/pdf/2104.00087",
+   "type": "practitioner paper"
+  },
+  "S18": {
+   "title": "CrowdStrike: how we addressed uneven partition lag in Kafka",
+   "url": "https://www.crowdstrike.com/blog/how-crowdstrike-addressed-uneven-partition-lag-in-kafka/",
+   "type": "practitioner (company blog)"
+  },
+  "S19": {
+   "title": "Hackernoon: trade-offs of adaptive key salting in Kafka",
+   "url": "https://hackernoon.com/the-trade-offs-of-adaptive-key-salting-in-kafka",
+   "type": "practitioner post"
+  },
+  "S20": {
+   "title": "Segment: how we saved $100k a month with Kafka networking optimization",
+   "url": "https://segment.com/blog/kafka-optimization",
+   "type": "practitioner (company blog)"
+  },
+  "S21": {
+   "title": "FinOps Foundation: streaming real-time data platforms, key takeaways",
+   "url": "https://www.finops.org/wp-content/uploads/2026/08/FinOps-Streaming-Real-Time-Data-Platforms-Optimizing-for-Value-Key_Takeaways.pdf",
+   "type": "industry body"
+  },
+  "S22": {
+   "title": "Flink docs: upgrading applications and Flink versions",
+   "url": "https://ci.apache.org/projects/flink/flink-docs-master/docs/ops/upgrading",
+   "type": "official docs"
+  },
+  "S23": {
+   "title": "AWS Managed Flink: state compatibility guide for Flink 2.2 upgrades",
+   "url": "https://docs.aws.amazon.com/managed-flink/latest/java/state-compatibility.html",
+   "type": "vendor docs"
+  },
+  "S26": {
+   "title": "RisingWave: Iceberg in production, lessons from streaming workloads",
+   "url": "https://risingwave.com/blog/apache-iceberg-production-streaming-workloads/",
+   "type": "vendor blog; thresholds are the author's"
+  },
+  "S27": {
+   "title": "AWS Well-Architected REL12-BP05: conduct game days regularly",
+   "url": "https://docs.aws.amazon.com/wellarchitected/latest/framework/rel_testing_resiliency_game_days_resiliency.html",
+   "type": "vendor guidance"
+  },
+  "S28": {
+   "title": "Google Cloud Dataflow: optimize costs",
+   "url": "https://docs.cloud.google.com/dataflow/docs/optimize-costs",
+   "type": "official docs"
+  },
+  "S29": {
+   "title": "Dataford: backfill while preserving real time",
+   "url": "https://dataford.io/questions/backfill-while-preserving-real-time",
+   "type": "low-authority interview prep"
+  }
+ },
+ "gaps": [
+  "CDC source-side log retention (a replication slot that keeps the source's change log growing until the disk fills) is a common real incident (S24, S25) but the rubric has no check for it. Proposal for a human to decide: add a check 'Is source-side change-log retention limited and monitored, with a heartbeat?'.",
+  "Dead-letter records losing context (payload, schema version, partition, offset) is reported in S13; DQ-2b only asks whether a quarantine exists.",
+  "Hot-key mitigation (salting) has a cost (S19); P12 only asks whether skew is checked."
+ ]
+}

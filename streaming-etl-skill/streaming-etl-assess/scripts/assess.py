@@ -16,8 +16,9 @@ Dimension score (levels 1-3, each a list of yes/no checks):
   3. At the first level not all yes: any no -> previous level (0 at level 1);
      only unknown -> UNKNOWN at level 1, else previous level + "level N UNKNOWN".
 
-Fixes: every principle answered no, and every present mistake of a matched case (it belongs
-to the first principle of its case). Groups: 1 = dimension scored 0; 2 = correctness or
+Fixes: every principle answered no, every present mistake of a matched case (it belongs
+to the first principle of its case), and every level-1 check answered no in a dimension that
+scored 0 (so a zero score always has a fix; skipped when a violated principle or present mistake of that dimension already gives one). Groups: 1 = dimension scored 0; 2 = correctness or
 recoverability scored 1; 3 = other dimensions scored 1-2, lowest first; 4 = principle not in
 the map. Inside a group: tie order, then principle number, principles before mistakes.
 Dimensions scored 3, UNKNOWN or N/A give no fix; those go to Open questions.
@@ -32,7 +33,8 @@ Usage (run from the streaming-etl-assess folder):
   python -I scripts/assess.py score <answers.json> # prints the computed report sections
 
 Exit codes: 0 ok; 2 invalid answers (fix the listed items and rerun);
-3 computed, but some fixes have no text yet (fill "fixes" and rerun).
+3 computed, but some fixes have no text yet (fill "fixes" and rerun);
+5 the full computed file could not be written (check the --full path).
 Standard library only; Python 3.11+.
 """
 
@@ -317,6 +319,19 @@ def pnum(pid: str) -> int:
     return int(pid[1:])
 
 
+def failing_checks(dim: dict, a: dict, guarantees: list[str]) -> list[str]:
+    """Checks answered no at level 1 of a dimension that scored 0."""
+    out = []
+    for c in dim["levels"][0]:
+        if "derived" in c:
+            ans = derived(c["derived"], guarantees)
+        else:
+            ans = answer_of(a["checks"].get(c["id"], {}))
+        if ans == "no":
+            out.append(c["id"])
+    return out
+
+
 def compute(a: dict) -> dict:
     rubric = kbdata.load_rubric()
     cases = kbdata.load_cases()
@@ -355,10 +370,18 @@ def compute(a: dict) -> dict:
         cid = key.split("-")[0]
         if cid in matched and answer_of(item) == "yes":
             items.append((key, "mistake", cases[cid]["principles"][0]))
+    # A dimension scored 0 always gets a fix: one per level-1 check answered no.
+    check_dim = {}
+    for d, dim in dims.items():
+        covered = any(p_to_dim.get(pid) == d for _, _, pid in items)
+        if scores[d] == 0 and not covered:
+            for cid in failing_checks(dim, a, guarantees):
+                items.append((cid, "check", None))
+                check_dim[cid] = d
 
     fixes, skipped = [], []
     for key, kind, pid in items:
-        d = p_to_dim.get(pid)
+        d = check_dim[key] if kind == "check" else p_to_dim.get(pid)
         s = scores.get(d) if d else None
         if d is None:
             group, sub = 4, 0
@@ -375,15 +398,15 @@ def compute(a: dict) -> dict:
             group,
             sub,
             tie.get(d, 99),
-            pnum(pid),
-            0 if kind == "principle" else 1,
+            pnum(pid) if pid else 0,
+            {"check": 0, "principle": 1, "mistake": 2}[kind],
             key,
         )
         fixes.append(
             {
                 "key": key,
                 "kind": kind,
-                "principle": pid,
+                "principle": pid or "-",
                 "dimension": dims[d]["name"] if d else "(not in map)",
                 "group": group,
                 "order": order,
@@ -443,7 +466,7 @@ def cell(text: str) -> str:
     return re.sub(r"\s+", " ", str(text)).replace("|", "\\|")
 
 
-def render(a: dict, r: dict) -> tuple[str, list[str]]:
+def render(a: dict, r: dict) -> tuple[str, list[str], list[str]]:
     rubric = kbdata.load_rubric()
     dims = rubric["dimensions"]
     out = [
@@ -500,7 +523,7 @@ def render(a: dict, r: dict) -> tuple[str, list[str]]:
             if not all(vals):
                 missing.append(f["key"])
                 vals = [v or "(missing)" for v in vals]
-            label = f["key"] if f["kind"] == "principle" else f"{f['key']} (mistake)"
+            label = f["key"] if f["kind"] == "principle" else f"{f['key']} ({f['kind']})"
             out.append(
                 f"| {i} | {label} | {f['principle']} | {f['dimension']} | "
                 + " | ".join(vals)
@@ -521,25 +544,96 @@ def render(a: dict, r: dict) -> tuple[str, list[str]]:
     else:
         out.append("No architecture change needed.")
 
-    opens = [
-        f"{cid}: {ans}"
-        for cid, item in a["checks"].items()
-        if (ans := answer_of(item)) == "unknown"
-    ]
-    opens += [
-        f"{p}: unknown"
-        for p, item in a["principles"].items()
-        if answer_of(item) == "unknown"
-    ]
-    opens += [f"{k}: no fix, because {why}" for k, _p, why in r["skipped"]]
-    opens += [
-        f"segment {n}: {why}"
-        for n, g, why in r["segments"]
-        if g == "UNKNOWN"
-    ]
+    src = kbdata.load_evidence_sources()
+    todo = [cid for cid, item in a["checks"].items() if answer_of(item) == "unknown"]
+    todo += [p for p, item in a["principles"].items() if answer_of(item) == "unknown"]
+    rows = [(k, src[k]) for k in todo]
+    for n, g, why in r["segments"]:
+        if g == "UNKNOWN":
+            keys = why.removeprefix("unknown: ").split(", ")
+            rows += [(f"segment {n}: {k}", src[k]) for k in keys if k in src]
+    compact = [f"- {cell(k)} -> {cell(v['where'])}; search: {cell(v['search'])}" for k, v in rows]
     out += ["", "### Open questions (report section 2)", ""]
-    out += [f"- {cell(x)}" for x in opens] or ["None."]
-    return "\n".join(out) + "\n", missing
+    if rows:
+        out += [
+            "| Item | Where to look | Search for | If it stays unknown | Real-world experience |",
+            "|---|---|---|---|---|",
+        ]
+        out += [
+            f"| {cell(k)} | {cell(v['where'])} | {cell(v['search'])} | {cell(v['impact'])} | "
+            + cell(
+                v["experience"]
+                + (f" [{', '.join(v['sources'])}]" if v["sources"] else "")
+            )
+            + " |"
+            for k, v in rows
+        ]
+        needed = list(dict.fromkeys(v["where"] for _, v in rows))
+        out += ["", "Material to request when no files are available:"]
+        out += [f"- {cell(x)}" for x in needed]
+        cited = sorted(
+            {sid for _, v in rows for sid in v["sources"]}, key=lambda x: int(x[1:])
+        )
+        if cited:
+            lst = kbdata.load_source_list()
+            out += ["", "Sources cited above (public pages; type as stated by each):"]
+            out += [
+                f"- {sid}: [{cell(lst[sid]['title'])}]({lst[sid]['url']}) ({cell(lst[sid]['type'])})"
+                for sid in cited
+            ]
+    else:
+        out.append("None.")
+    if r["skipped"]:
+        out += ["", "No fix written:"]
+        out += [f"- {cell(k)}: no fix, because {cell(why)}" for k, _p, why in r["skipped"]]
+    return "\n".join(out) + "\n", missing, compact
+
+
+BLOCKS = {
+    "delivery_chain": "### Delivery chain",
+    "open_questions": "### Open questions",
+    "scores": "### Maturity scores",
+    "violations": "### Violated principles",
+    "fixes": "### Fix list",
+    "architecture": "### Architecture note",
+}
+
+
+def split_blocks(text: str) -> dict[str, str]:
+    """Cut the computed text into the named blocks (heading line included)."""
+    parts = re.split(r"(?m)^(?=### )", text)
+    found = {}
+    for key, head in BLOCKS.items():
+        found[key] = next((x.strip() for x in parts if x.startswith(head)), "")
+    return found
+
+
+def short_view(blocks: dict[str, str], compact: list[str], full: Path) -> str:
+    """What the model reads: small blocks in full, big blocks by reference."""
+    shown = [blocks[k] for k in ("delivery_chain", "scores", "violations", "architecture")]
+    items = "\n".join(compact)
+    shown.append(f"### Open items ({len(compact)})\n{items}")
+    shown.append(f"Full computed text: {full}")
+    return "\n\n".join(shown) + "\n"
+
+
+def assemble(head: Path, computed: Path, out: Path) -> list[str]:
+    """Replace {{name}} markers in the hand-written head with computed blocks."""
+    blocks = split_blocks(computed.read_text(encoding="utf-8"))
+    body = head.read_text(encoding="utf-8")
+    bad = [m for m in re.findall(r"\{\{(\w+)\}\}", body) if m not in blocks]
+    if bad:
+        return [f"unknown marker {{{{{m}}}}}" for m in bad]
+    empty = [k for k, v in blocks.items() if not v]
+    if empty:
+        return [f"computed file has no block for {{{{{k}}}}}" for k in empty]
+    lacking = [k for k in blocks if "{{" + k + "}}" not in body]
+    if lacking:
+        return [f"marker missing: {{{{{k}}}}}" for k in lacking]
+    for k, v in blocks.items():
+        body = body.replace("{{" + k + "}}", v)
+    out.write_text(body, encoding="utf-8")
+    return []
 
 
 # ---------------------------------------------------------------- main
@@ -556,6 +650,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     s = sub.add_parser("score", help="compute the report sections from an answers file")
     s.add_argument("answers", type=Path)
+    s.add_argument("--full", type=Path, help="also write the full computed text here")
+    m = sub.add_parser("assemble", help="merge computed blocks into the hand-written report")
+    m.add_argument("head", type=Path, help="report with {{block}} markers")
+    m.add_argument("computed", type=Path, help="file written by score --full")
+    m.add_argument("out", type=Path)
     args = p.parse_args(argv)
 
     if args.cmd == "template":
@@ -572,6 +671,14 @@ def main(argv: list[str] | None = None) -> int:
         print(out)
         return 0
 
+    if args.cmd == "assemble":
+        errs = assemble(args.head, args.computed, args.out)
+        for e in errs:
+            print(e, file=sys.stderr)
+        if not errs:
+            print(args.out)
+        return 2 if errs else 0
+
     try:
         answers = json.loads(args.answers.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -583,8 +690,14 @@ def main(argv: list[str] | None = None) -> int:
         for e in errors:
             print(f"- {e}", file=sys.stderr)
         return 2
-    text, missing = render(answers, compute(answers))
-    print(text, end="")
+    text, missing, compact = render(answers, compute(answers))
+    full = args.full or args.answers.with_suffix(".computed.md")
+    try:
+        full.write_text(text, encoding="utf-8")
+    except OSError as exc:
+        print(f"cannot write {full}: {exc}", file=sys.stderr)
+        return 5
+    print(short_view(split_blocks(text), compact, full), end="")
     if missing:
         print(
             f'\nFix text missing for: {", ".join(missing)}. Add them under "fixes" with keys '

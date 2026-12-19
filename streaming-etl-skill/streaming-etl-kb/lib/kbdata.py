@@ -45,6 +45,26 @@ def load_rubric() -> dict:
     return json.loads(_read("rubric.json"))
 
 
+def load_source_list() -> dict[str, dict]:
+    """Source id -> title, url, type (the public pages cited by evidence-sources.json)."""
+    return json.loads(_read("evidence-sources.json"))["sources"]
+
+
+def load_evidence_sources() -> dict[str, dict]:
+    """Item id (check, principle or segment question) -> where, search, impact."""
+    data = json.loads(_read("evidence-sources.json"))
+    items = data["items"]
+    for key, item in items.items():
+        if not all(item.get(f) for f in ("where", "search", "impact", "experience")):
+            raise KbError(
+                f"evidence-sources.json: {key} needs where, search, impact, experience"
+            )
+        for sid in item.get("sources", []):
+            if sid not in data["sources"]:
+                raise KbError(f"evidence-sources.json: {key} cites unknown source {sid}")
+    return items
+
+
 def sensitivity_rank(text: str) -> int:
     for word, rank in SENSITIVITY_RANK:
         if text.startswith(word):

@@ -14,7 +14,7 @@ Describe each layer by capabilities, never by product names. Products are chosen
 | `1min` | Continuous streaming | Always-on cost; state and progress management |
 | `1s` | Continuous streaming with at-least-once + idempotent writes | Transactional writes add at least one progress-save interval of visibility delay (P10) |
 
-Rule: if Q1 is UNKNOWN, stop and ask the user for Q1. Do not choose a mode without it.
+Rule: if Q1 is UNKNOWN, assume `1min` (continuous streaming), write the assumption and its check in the report. Never ask the user.
 
 ## §2 Log layer — required capabilities
 
@@ -47,7 +47,7 @@ Deployment form. Decide this AFTER the pattern (§6). Use the first row that mat
 | Condition | Form | Trade-off |
 |---|---|---|
 | Chosen pattern is E | Streaming database | One fewer layer; scale must be validated |
-| Q7 on-call = no | Managed processing service | Higher unit price, feature limits, lock-in |
+| Q7 on-call = no or unknown | Managed processing service | Higher unit price, feature limits, lock-in |
 | Otherwise | Separate processing cluster | Full capability; highest operating burden |
 
 ## §4 Serving and landing layer (input: Q2)
@@ -86,7 +86,7 @@ Pick one row per reader type in Q2. Match the reader type with this list (first 
 3. Apply these overrides in order (each one may change the candidate):
    1. Processing mode is batch or micro-batch (§1) → D.
    2. No processing layer is triggered (§3) and the candidate is B → A. If the candidate is C or F, keep it and write "processing step omitted (P2)".
-   3. Q7 on-call = no and the candidate is B, C or F → keep the pattern; the stateful parts must be managed services.
+   3. Q7 on-call = no or unknown and the candidate is B, C or F → keep the pattern; the stateful parts must be managed services.
 4. The comparison lists every pattern A–F with its baseline profile, recommended pattern first. Mark each pattern "fails Q1" using its Latency value. If the recommended pattern fails Q1, write "recommended pattern fails Q1" in section 8 of the streaming-etl-design report.
 
    | Latency value | Fails Q1 = | Meets Q1 = |
@@ -132,4 +132,4 @@ Choice (computed by design.py, first matching rule):
 | no | no | other | Exactly-once chain: replayable source + durable progress + transactional or idempotent sink; readers read committed data only (P6) |
 | yes | any | any | At-least-once; idempotent sink still recommended (P7) |
 | no | yes | any | At-least-once + idempotent sink (P7) |
-| unknown, or no with loss unknown | any | any | Exactly-once chain; ask Q3 |
+| unknown, or no with loss unknown | any | any | Exactly-once chain; write the assumption (Q3) |

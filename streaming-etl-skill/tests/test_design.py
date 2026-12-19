@@ -185,11 +185,38 @@ class Scenarios(unittest.TestCase):
 
 
 class Rules(unittest.TestCase):
-    def test_q1_unknown_stops(self):
+    def test_q1_unknown_gets_default_and_assumption(self):
         a = answers(
             ["C1"], loss={"loss_if_1h_late": "yes", "loss_if_15min_late": "unknown"}
         )
-        self.assertEqual(design.decide(a)["q1"], "UNKNOWN")
+        d = design.decide(a)
+        self.assertEqual(d["q1"], "1min")
+        self.assertTrue(any(w.startswith("Q1") for w, _, _ in d["assumed"]))
+
+    def test_nothing_known_still_decides_and_passes_self_check(self):
+        a = answers([])
+        d = design.decide(a)
+        self.assertTrue(all(ok for _, ok in d["checks"]), d["checks"])
+        self.assertTrue(d["assumed"])
+        self.assertTrue(all(verify for _, _, verify in d["assumed"]))
+        text = design.render(d)
+        self.assertNotIn("Ask the user", text)
+        self.assertIn("### In plain words", text)
+
+    def test_oncall_unknown_means_managed(self):
+        a = answers(
+            ["C1"],
+            loss={
+                "loss_if_1h_late": "yes",
+                "loss_if_15min_late": "yes",
+                "loss_if_1min_late": "no",
+            },
+            q3={"duplicates_ok": "yes", "loss_ok": "no"},
+            triggers={"state": "yes"},
+        )
+        d = design.decide(a)
+        self.assertEqual(result(d, "Deployment form"), ["managed processing service"])
+        self.assertTrue(any(w.startswith("Q7") for w, _, _ in d["assumed"]))
 
     def test_missing_evidence_is_rejected(self):
         a = answers(["C1"], loss={"loss_if_1h_late": "no"})
@@ -249,6 +276,48 @@ class Rules(unittest.TestCase):
         text = design.render(design.decide(S1))
         self.assertIn("| C (recommended) | A | B | D | E | F |", text)
         self.assertIn("| Meets Q1? | yes | yes | yes | fails Q1 | yes | yes |", text)
+
+
+class SelfCheckQ1(unittest.TestCase):
+    def test_noted_q1_failure_is_not_a_self_check_failure(self):
+        d = design.decide(answers([]))
+        d["fails"][d["pattern"]] = True
+        d["notes"] = []
+        names = dict(design.self_check(d))
+        key = next(k for k in names if k.startswith("recommended pattern meets Q1"))
+        self.assertFalse(names[key])
+        d["notes"] = ["recommended pattern fails Q1"]
+        self.assertTrue(dict(design.self_check(d))[key])
+
+    def test_explicit_no_readers_is_not_an_assumption(self):
+        a = answers([])
+        for k in a["readers"]:
+            a["readers"][k].update(answer="no", evidence="user: nobody reads it")
+        d = design.decide(a)
+        self.assertNotIn("q2", [w[0] for w in d["assumed"]] + [w[0][:2].lower() for w in d["assumed"]])
+
+
+class Assemble(unittest.TestCase):
+    def test_assemble_fills_every_marker(self):
+        import tempfile
+        from pathlib import Path
+
+        computed = "\n".join(f"{h}\nbody-{k}\n" for k, h in design.BLOCKS.items())
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "c.md").write_text(computed, encoding="utf-8")
+            (d / "h.md").write_text(
+                "\n".join("{{%s}}" % k for k in design.BLOCKS), encoding="utf-8"
+            )
+            self.assertEqual(design.assemble(d / "h.md", d / "c.md", d / "o.md"), [])
+            out = (d / "o.md").read_text(encoding="utf-8")
+            self.assertNotIn("{{", out)
+            self.assertIn("body-comparison", out)
+            (d / "h2.md").write_text("{{decisions}}", encoding="utf-8")
+            self.assertTrue(design.assemble(d / "h2.md", d / "c.md", d / "o2.md"))
+            (d / "bad.md").write_text("### nothing\n", encoding="utf-8")
+            self.assertTrue(design.assemble(d / "h.md", d / "bad.md", d / "o3.md"))
+            self.assertFalse((d / "o3.md").exists())
 
 
 if __name__ == "__main__":

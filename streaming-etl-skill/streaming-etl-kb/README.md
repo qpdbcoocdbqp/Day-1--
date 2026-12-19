@@ -9,6 +9,7 @@ Shared knowledge for the streaming-etl skills. **This folder is not a skill.** I
 | [principles.md](principles.md) | P1–P24: rule + yes/no check | assess, design | humans only |
 | [questions.md](questions.md) | Q1–Q10 fact-finding questions | assess, design | humans only |
 | [rubric.json](rubric.json) | Rubric checks (yes/no), principle map, tie order: the data assess.py scores with. The scoring rules are in the docstring of `streaming-etl-assess/scripts/assess.py` | assess.py | humans only |
+| [evidence-sources.json](evidence-sources.json) | For every check, principle and segment question that can be `unknown`: where to look, what to search for, what it means if unknown. Generic words only. Each item also carries `experience` and `sources` (public web pages read 2026-12-19); an empty `sources` list means author judgment | assess.py | humans only |
 | [lib/kbdata.py](lib/kbdata.py) | Parses cases.md, principles.md, design-rules.md, rubric.json for both scripts | assess.py, design.py | humans only |
 | [design-rules.md](design-rules.md) | §1–§4 layer rules, §5 patterns A–F, §6 pattern choice, §7 baseline profile, §8 backfill, §9 delivery plan (computed by design.py) | design, assess (§5), design.py | humans only |
 | [reference.md](reference.md) | §1 13-capability tool checklist + tool selection procedure, §2 trade-off rows, §3 SLIs, SLO template, alert rules | assess, design | humans only |

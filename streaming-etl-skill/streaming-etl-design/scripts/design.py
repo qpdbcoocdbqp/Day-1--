@@ -8,8 +8,12 @@ Usage (run from the streaming-etl-design folder):
   python -I scripts/design.py template              # writes a new answers file, prints its path
   python -I scripts/design.py decide <answers.json>  # prints the computed report sections
 
+The skill never asks the user anything. A missing answer gets a conservative
+default, listed under "Assumptions" with a check that can be run later.
+
 Exit codes: 0 ok; 2 invalid answers (fix the listed items and rerun);
-4 Q1 cannot be computed (ask the user what is lost at 1 h / 15 min / 1 min late).
+3 the computed result failed its own self-check (printed; fix the answers and rerun);
+5 the full computed file could not be written (check the --full path).
 Standard library only; Python 3.11+.
 """
 
@@ -61,6 +65,50 @@ QUESTIONS = {
     },
 }
 FAILS_Q1 = {"minutes": {"1s", "1min"}}
+# Conservative defaults used when the request does not say. Each one has a check.
+DEFAULTS = {
+    "q1": (
+        "Q1: how late a result may be is not known",
+        "1min (continuous streaming)",
+        "Run the freshness probe (P21) and the SLO below; if nobody acts on a 15-minute-old "
+        "result after one month, move to micro-batch (cheaper).",
+    ),
+    "q3": (
+        "Q3: duplicates and loss tolerance not known",
+        "no duplicates and no loss (exactly-once chain)",
+        "Reconcile source and destination counts (completeness SLO); relax only if a reader "
+        "shows duplicates or small loss do not matter.",
+    ),
+    "q5": (
+        "Q5: transform type not known",
+        "no processing layer",
+        "Compare a sample of outputs with the raw input; add a processing layer only if the "
+        "comparison shows state, windows or joins are needed.",
+    ),
+    "q2": (
+        "Q2: who reads the result is not known",
+        "open table format (row 3): history, shared, replaceable",
+        "List the first real readers after launch and add a serving store only for a reader "
+        "whose query latency is missed.",
+    ),
+    "q6": (
+        "Q6: recomputation range not known",
+        "30 days or less (replay the log)",
+        "Set log retention to at least the longest recompute range measured in the first "
+        "quarter; test one replay into a shadow target before go-live (G2).",
+    ),
+    "q7": (
+        "Q7: nobody is known to be on call",
+        "no on-call: stateful parts are managed services",
+        "Name one person who can restore from a snapshot at 3 a.m. (P22); if that person "
+        "exists, a self-run cluster becomes possible.",
+    ),
+    "pattern": (
+        "No matched case gives a pattern",
+        "A (no processing) or B (processing)",
+        "Compare the design output with a batch recompute of one day (acceptance in section 6).",
+    ),
+}
 SERVING_ROWS = {
     1: "live analytics store (columnar, continuous ingest, upsert or dedup)",
     2: "pre-built indexes or pre-aggregation for fixed query paths",
@@ -123,10 +171,14 @@ def cnum(cid: str) -> int:
 def decide(a: dict) -> dict:
     cases = kbdata.load_cases()
     patterns = kbdata.load_patterns()
-    d: dict = {"rows": [], "notes": [], "ask": [], "unknown": []}
+    d: dict = {"rows": [], "notes": [], "assumed": [], "unknown": [], "plain": []}
 
     def row(decision: str, result: str, rule: str) -> None:
         d["rows"].append((decision, result, rule))
+
+    def assume(key: str, extra: str = "") -> None:
+        what, default, verify = DEFAULTS[key]
+        d["assumed"].append((what + extra, default, verify))
 
     # Q1 and mode (design-rules.md §1)
     q1 = "1s"
@@ -142,9 +194,10 @@ def decide(a: dict) -> dict:
         if v != "yes":
             q1 = "UNKNOWN"
             break
-    d["q1"] = q1
     if q1 == "UNKNOWN":
-        return d
+        q1 = "1min"
+        assume("q1")
+    d["q1"] = q1
     mode = {
         "1h+": "scheduled batch",
         "15min": "micro-batch",
@@ -180,11 +233,7 @@ def decide(a: dict) -> dict:
             "design-rules.md §3 trigger list",
         )
         if unknown_t:
-            d["ask"].append(
-                "Q5 (transform type): "
-                + ", ".join(unknown_t)
-                + " unknown; computed as not needed"
-            )
+            assume("q5", " (" + ", ".join(unknown_t) + ")")
 
     rows_used = []
     if ans(a, "readers", "one_table_live_and_history") == "yes":
@@ -206,8 +255,17 @@ def decide(a: dict) -> dict:
                 "design-rules.md §4 reader-type list",
             )
     else:
-        row("Serving layer", "UNKNOWN", "design-rules.md §4: no reader answered yes")
-        d["ask"].append("Q2 (who reads the result)")
+        rows_used = [3]
+        row(
+            "Serving layer",
+            f"row 3: {SERVING_ROWS[3]}",
+            "design-rules.md §4: no reader answered yes, default row 3",
+        )
+        if any(
+            ans(a, "readers", k) != "no"
+            for k in ("live_dashboard", "external_api", "historical", "downstream_service", "one_table_live_and_history")
+        ):
+            assume("q2")
 
     # pattern (design-rules.md §6)
     matched = sorted(
@@ -216,24 +274,22 @@ def decide(a: dict) -> dict:
     d["matched"] = matched
     with_lists = [c for c in matched if cases[c]["patterns"]]
     row("Matched cases", ", ".join(matched) or "none", "cases.md, How to match cases")
-    if not with_lists:
-        row(
-            "Pattern",
-            "UNKNOWN",
-            "design-rules.md §6 step 1: no matched case with a pattern list",
+    candidate = None
+    if with_lists:
+        first = with_lists[0]
+        candidate = next(
+            (
+                p
+                for p in cases[first]["patterns"]
+                if all(p in cases[c]["patterns"] for c in with_lists[1:])
+            ),
+            None,
         )
-        d["pattern"] = None
-        return d
-    first = with_lists[0]
-    candidate = next(
-        (
-            p
-            for p in cases[first]["patterns"]
-            if all(p in cases[c]["patterns"] for c in with_lists[1:])
-        ),
-        None,
-    )
-    if candidate:
+    if not with_lists:
+        candidate = "B" if processing else "A"
+        step2 = f"step 1: no matched case with a pattern list, default {candidate}"
+        assume("pattern")
+    elif candidate:
         step2 = f"step 2: first pattern of {first} common to all matched cases"
     else:
         top = sorted(with_lists, key=lambda c: (-cases[c]["rank"], cnum(c)))[0]
@@ -252,7 +308,7 @@ def decide(a: dict) -> dict:
         steps.append(
             f"override 3.2: no processing layer, keep {candidate}, processing step omitted"
         )
-    if ans(a, "other", "on_call") == "no" and candidate in ("B", "C", "F"):
+    if ans(a, "other", "on_call") in ("no", "unknown") and candidate in ("B", "C", "F"):
         d["notes"].append("no on-call: the stateful parts must be managed services")
         steps.append("override 3.3: no on-call -> managed services")
     d["pattern"] = candidate
@@ -299,7 +355,7 @@ def decide(a: dict) -> dict:
             "exactly-once chain (Q3 unknown)",
             "design-rules.md §9 Delivery plan row 5 (Q3 unknown)",
         )
-        d["ask"].append("Q3 (duplicates and loss acceptable?)")
+        assume("q3")
     row("Delivery semantics", plan, rule)
 
     # deployment form (design-rules.md §3)
@@ -310,18 +366,19 @@ def decide(a: dict) -> dict:
                 "streaming database",
                 "design-rules.md §3 deployment row 1 (pattern E)",
             )
-        elif oncall == "no":
+        elif oncall in ("no", "unknown"):
             form, rule = (
                 "managed processing service",
-                "design-rules.md §3 deployment row 2 (no on-call)",
+                "design-rules.md §3 deployment row 2 (no on-call"
+                + (", assumed)" if oncall == "unknown" else ")"),
             )
         else:
             form, rule = (
                 "separate processing cluster",
                 "design-rules.md §3 deployment row 3 (otherwise)",
             )
-        if oncall == "unknown":
-            d["ask"].append("Q7 (is anyone on call?)")
+        if oncall == "unknown" and candidate != "E":
+            assume("q7")
         row("Deployment form", form, rule)
     else:
         row("Deployment form", "not applicable (no processing layer)", "design-rules.md §3")
@@ -334,7 +391,7 @@ def decide(a: dict) -> dict:
             "design-rules.md §8 Backfill choice rule 1 (log layer, range <= 30 days or unknown)",
         )
         if q6 == "unknown":
-            d["unknown"].append("Q6 recomputation range")
+            assume("q6")
     elif not streaming and not processing:
         bf, rule = (
             "re-run the ingest for the range",
@@ -362,10 +419,74 @@ def decide(a: dict) -> dict:
     )
 
     d["profiles"] = {p: patterns[p]["profile"] for p in patterns}
+    d["plain"] = plain_summary(d, q1, plan, form if processing else None, rows_used, bf)
+    d["checks"] = self_check(d)
     d["unknown"] += [
         f"{s}.{k}" for s in QUESTIONS for k in QUESTIONS[s] if ans(a, s, k) == "unknown"
     ]
     return d
+
+
+PLAIN_MODE = {
+    "1h+": "Results are ready within about an hour; the work runs on a schedule.",
+    "15min": "Results are ready within about 15 minutes; the work runs in small scheduled batches.",
+    "1min": "Results are ready within about one minute; the work runs all the time.",
+    "1s": "Results are ready within seconds; the work runs all the time.",
+}
+PLAIN_SERVING = {
+    1: "A fast database answers the dashboard.",
+    2: "Pre-computed tables answer fixed queries from an application or API.",
+    3: "All history is kept in open files that any tool can read.",
+    4: "One table serves both live and history readers.",
+    5: "Other services (alerts, notifications) read the event stream directly.",
+}
+
+
+def plain_summary(d, q1, plan, form, rows_used, backfill) -> list[str]:
+    out = [PLAIN_MODE[q1]]
+    if plan.startswith("at-least-once"):
+        out.append("A record that arrives twice leaves the stored result unchanged.")
+    else:
+        out.append("Each record counts exactly once; results show after a short extra wait.")
+    if form:
+        out.append(
+            {
+                "managed processing service": "A provider runs the processing servers; the team does not.",
+                "separate processing cluster": "The team runs its own processing servers; someone must be able to operate them.",
+                "streaming database": "A streaming database holds the results; there is no separate processing server.",
+            }[form]
+        )
+    out += [PLAIN_SERVING[n] for n in rows_used]
+    out.append(
+        "If a past result must be fixed, the stream is re-read from the stored events."
+        if backfill.startswith("replay")
+        else "If a past result must be fixed, it is recomputed in a separate copy and then swapped in."
+    )
+    if d["assumed"]:
+        out.append(
+            f"{len(d['assumed'])} thing(s) the request did not say were assumed; each has a check below."
+        )
+    return out
+
+
+def self_check(d: dict) -> list[tuple[str, bool]]:
+    rows = {name: result for name, result, _ in d["rows"]}
+    streaming = d["q1"] in ("1min", "1s")
+    return [
+        ("no decision is UNKNOWN", not any("UNKNOWN" in r for r in rows.values())),
+        ("a recommended pattern exists", d.get("pattern") is not None),
+        (
+            "log layer matches the processing mode",
+            streaming == (rows.get("Log layer") == "needed"),
+        ),
+        (
+            "recommended pattern meets Q1, or its failure is written in the Notes",
+            not d["fails"].get(d.get("pattern"), True)
+            or "recommended pattern fails Q1" in d["notes"],
+        ),
+        ("every assumption has a check", all(v for _, _, v in d["assumed"])),
+        ("a backfill strategy is named", "Backfill strategy" in rows),
+    ]
 
 
 def cell(text: str) -> str:
@@ -375,6 +496,10 @@ def cell(text: str) -> str:
 def render(d: dict) -> str:
     out = [
         "<!-- computed by streaming-etl-design/scripts/design.py; copy unchanged -->",
+        "",
+        "### In plain words (report section 0; translate, keep numbers and IDs)",
+        "",
+        *[f"- {x}" for x in d["plain"]],
         "",
         "### Decisions (report section 2)",
         "",
@@ -410,11 +535,60 @@ def render(d: dict) -> str:
             + " | ".join("fails Q1" if d["fails"][p] else "yes" for p in cols)
             + " |"
         )
-    out += ["", "### Ask the user once (report section 8)", ""]
-    out += [f"- {x}" for x in d["ask"]] or ["Nothing."]
+    out += ["", "### Assumptions and their checks (report section 8)", ""]
+    if d["assumed"]:
+        out += ["| Not known | Assumed | Check |", "|---|---|---|"]
+        out += [f"| {cell(w)} | {cell(x)} | {cell(v)} |" for w, x, v in d["assumed"]]
+    else:
+        out.append("None.")
     out += ["", "### UNKNOWN inputs (report section 8)", ""]
     out += [f"- {x}" for x in d["unknown"]] or ["None."]
+    out += ["", "### Self-check (report section 8)", ""]
+    out += [f"- [{'ok' if ok else 'FAIL'}] {name}" for name, ok in d["checks"]]
     return "\n".join(out) + "\n"
+
+
+BLOCKS = {
+    "decisions": "### Decisions",
+    "comparison": "### Comparison",
+    "assumptions": "### Assumptions",
+    "unknown": "### UNKNOWN inputs",
+    "self_check": "### Self-check",
+}
+SHOWN = ("### In plain words", "### Decisions", "### Assumptions", "### Self-check")
+
+
+def split_blocks(text: str) -> dict[str, str]:
+    """Cut the computed text at its '### ' headings."""
+    return {
+        x.splitlines()[0]: x.strip() for x in re.split(r"(?m)^(?=### )", text) if x.startswith("### ")
+    }
+
+
+def short_view(text: str, full: Path) -> str:
+    """What the model reads: plain words, decisions, assumptions, self-check."""
+    parts = split_blocks(text)
+    keep = [v for h, v in parts.items() if h.startswith(SHOWN)]
+    return "\n\n".join(keep) + f"\n\nFull computed text: {full}\n"
+
+
+def assemble(head: Path, computed: Path, out: Path) -> list[str]:
+    """Replace {{name}} markers in the hand-written head with computed blocks."""
+    parts = split_blocks(computed.read_text(encoding="utf-8"))
+    blocks = {
+        k: next((v for h, v in parts.items() if h.startswith(pre)), "")
+        for k, pre in BLOCKS.items()
+    }
+    body = head.read_text(encoding="utf-8")
+    errs = [f"unknown marker {{{{{m}}}}}" for m in re.findall(r"\{\{(\w+)\}\}", body) if m not in blocks]
+    errs += [f"computed file has no block for {{{{{k}}}}}" for k, v in blocks.items() if not v]
+    errs += [f"marker missing: {{{{{k}}}}}" for k in blocks if "{{" + k + "}}" not in body]
+    if errs:
+        return errs
+    for k, v in blocks.items():
+        body = body.replace("{{" + k + "}}", v)
+    out.write_text(body, encoding="utf-8")
+    return []
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -430,6 +604,11 @@ def main(argv: list[str] | None = None) -> int:
         "decide", help="compute the report sections from an answers file"
     )
     s.add_argument("answers", type=Path)
+    s.add_argument("--full", type=Path, help="also write the full computed text here")
+    m = sub.add_parser("assemble", help="merge computed blocks into the hand-written report")
+    m.add_argument("head", type=Path, help="report with {{block}} markers")
+    m.add_argument("computed", type=Path, help="file written by decide")
+    m.add_argument("out", type=Path)
     args = p.parse_args(argv)
 
     if args.cmd == "template":
@@ -446,6 +625,14 @@ def main(argv: list[str] | None = None) -> int:
         print(out)
         return 0
 
+    if args.cmd == "assemble":
+        errs = assemble(args.head, args.computed, args.out)
+        for e in errs:
+            print(e, file=sys.stderr)
+        if not errs:
+            print(args.out)
+        return 2 if errs else 0
+
     try:
         answers = json.loads(args.answers.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -458,15 +645,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"- {e}", file=sys.stderr)
         return 2
     d = decide(answers)
-    if d["q1"] == "UNKNOWN":
-        print(
-            "Q1 cannot be computed. Ask the user what is lost if the result is 1 hour, 15 minutes, "
-            "and 1 minute late, update 'loss', and rerun. A design needs Q1.",
-            file=sys.stderr,
-        )
-        return 4
-    print(render(d), end="")
-    return 0
+    text = render(d)
+    full = args.full or args.answers.with_suffix(".computed.md")
+    try:
+        full.write_text(text, encoding="utf-8")
+    except OSError as exc:
+        print(f"cannot write {full}: {exc}", file=sys.stderr)
+        return 5
+    print(short_view(text, full), end="")
+    return 0 if all(ok for _, ok in d["checks"]) else 3
 
 
 if __name__ == "__main__":

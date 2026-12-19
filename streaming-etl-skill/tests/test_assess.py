@@ -155,9 +155,19 @@ class KafkaFlinkKey(unittest.TestCase):
         self.assertEqual(self.r["arch_reasons"], [])
 
     def test_render_reports_missing_fix_text(self):
-        text, missing = assess.render(self.a, self.r)
+        text, missing, _ = assess.render(self.a, self.r)
         self.assertEqual(missing[0], "P17")
         self.assertIn("No architecture change needed.", text)
+
+    def test_open_questions_say_where_to_look(self):
+        text, _, _ = assess.render(self.a, self.r)
+        section = text.split("### Open questions")[1]
+        self.assertIn(
+            "| Item | Where to look | Search for | If it stays unknown | Real-world experience |",
+            section,
+        )
+        self.assertIn("Sources cited above", section)
+        self.assertIn("Material to request when no files are available:", section)
 
 
 class Rules(unittest.TestCase):
@@ -232,6 +242,97 @@ class KbConsistency(unittest.TestCase):
         for cid, case in assess.kbdata.load_cases().items():
             for pid in case["principles"]:
                 self.assertIn(pid, principles, cid)
+
+    def test_every_unknown_item_has_evidence_sources(self):
+        src = assess.kbdata.load_evidence_sources()
+        rubric = assess.kbdata.load_rubric()
+        ids = set(rubric["segment_questions"]) | set(assess.kbdata.load_principles())
+        for dim in rubric["dimensions"].values():
+            if dim.get("gate"):
+                ids.add(dim["gate"]["id"])
+            for level in dim["levels"]:
+                ids |= {c["id"] for c in level if "derived" not in c}
+        self.assertEqual(sorted(ids - set(src)), [])
+        self.assertEqual(sorted(set(src) - ids), [])
+
+    def test_evidence_sources_use_generic_words_only(self):
+        banned = {
+            "kafka", "flink", "spark", "debezium", "clickhouse", "druid", "iceberg",
+            "parquet", "avro", "protobuf", "withidleness", "numrestarts", "codeowners",
+            "hpa", "tumble", "eventtime", "uid", "operator id", "compile plan",
+            "state backend", "consumer group", "consumer-group", "read_committed",
+        }
+        for key, item in assess.kbdata.load_evidence_sources().items():
+            text = " ".join(item[f] for f in ("where", "search", "impact")).lower()
+            for term in banned:
+                self.assertNotIn(term, text, f"{key}: {term}")
+
+    def test_every_source_is_a_real_url_and_used(self):
+        import json
+
+        data = json.loads(
+            (ROOT / "streaming-etl-kb" / "evidence-sources.json").read_text(encoding="utf-8")
+        )
+        cited = {sid for item in data["items"].values() for sid in item["sources"]}
+        self.assertEqual(cited, set(data["sources"]))
+        for sid, src in data["sources"].items():
+            self.assertTrue(src["url"].startswith("https://"), sid)
+            self.assertTrue(src["title"] and src["type"], sid)
+
+
+class ZeroScoreAlwaysHasFix(unittest.TestCase):
+    def test_zero_dimension_gets_check_fix_without_violated_principle(self):
+        a = kafka_flink()
+        for item in a["principles"].values():
+            item["answer"], item["evidence"] = "unknown", ""
+        for item in a["mistakes"].values():
+            item["answer"], item["evidence"] = "", ""
+        a["checks"]["REC-1"].update(answer="no", evidence="user: checkpoint on local disk")
+        r = assess.compute(a)
+        zero = [d for d, s in r["scores"].items() if s == 0]
+        self.assertIn("recoverability", zero)
+        keys = [f["key"] for f in r["fixes"]]
+        self.assertIn("REC-1", keys)
+        fix = next(f for f in r["fixes"] if f["key"] == "REC-1")
+        self.assertEqual((fix["kind"], fix["group"]), ("check", 1))
+        names = {f["dimension"] for f in r["fixes"]}
+        dims = assess.kbdata.load_rubric()["dimensions"]
+        for d in zero:
+            self.assertIn(dims[d]["name"], names)
+
+
+class ZeroScoreNoDoubleFix(unittest.TestCase):
+    def test_violated_principle_in_zero_dimension_replaces_check_fix(self):
+        a = kafka_flink()
+        a["checks"]["REC-1"].update(answer="no", evidence="user: local disk")
+        a["principles"]["P14"].update(answer="no", evidence="user: no drill")
+        keys = [f["key"] for f in assess.compute(a)["fixes"]]
+        self.assertIn("P14", keys)
+        self.assertNotIn("REC-1", keys)
+
+
+class AssembleTests(unittest.TestCase):
+    def test_assemble_fills_every_marker(self):
+        import tempfile
+        from pathlib import Path
+
+        computed = "\n".join(
+            f"{h}\nbody-{k}\n" for k, h in assess.BLOCKS.items()
+        )
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "c.md").write_text(computed, encoding="utf-8")
+            head = "\n".join("{{%s}}" % k for k in assess.BLOCKS)
+            (d / "h.md").write_text(head, encoding="utf-8")
+            self.assertEqual(assess.assemble(d / "h.md", d / "c.md", d / "o.md"), [])
+            out = (d / "o.md").read_text(encoding="utf-8")
+            self.assertNotIn("{{", out)
+            self.assertIn("body-open_questions", out)
+            (d / "h2.md").write_text("{{scores}}", encoding="utf-8")
+            self.assertTrue(assess.assemble(d / "h2.md", d / "c.md", d / "o2.md"))
+            (d / "bad.md").write_text("### nothing\n", encoding="utf-8")
+            self.assertTrue(assess.assemble(d / "h.md", d / "bad.md", d / "o3.md"))
+            self.assertFalse((d / "o3.md").exists())
 
 
 if __name__ == "__main__":
